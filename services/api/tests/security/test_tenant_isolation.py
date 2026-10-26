@@ -41,8 +41,9 @@ async def test_lists_contain_only_own_tenant_data(client_factory: ClientFactory)
     a, b, loc_a, loc_b = await _two_orgs(client_factory)
     ids_a = {x["id"] for x in (await a.get("/api/v1/locations")).json()}
     ids_b = {x["id"] for x in (await b.get("/api/v1/locations")).json()}
-    assert ids_a == {loc_a}
-    assert ids_b == {loc_b}
+    assert loc_a in ids_a and loc_b in ids_b
+    assert len(ids_a) == len(ids_b) == 2  # each org's default "Main" plus its own branch
+    assert ids_a.isdisjoint(ids_b)
 
 
 async def test_organization_header_cannot_select_a_foreign_org(

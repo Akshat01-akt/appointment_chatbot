@@ -17,8 +17,10 @@ from app.core.security import (
     verify_password,
 )
 from app.integrations.messaging.email import EmailMessage, EmailSender
+from app.models.location import Location
 from app.models.organization import Membership, Organization
 from app.models.user import EmailToken, EmailTokenPurpose, Session, User, UserStatus
+from app.repositories.locations import LocationRepository
 from app.repositories.organizations import MembershipRepository, OrganizationRepository
 from app.repositories.users import (
     EmailTokenRepository,
@@ -65,6 +67,9 @@ class AuthService:
             )
             await self.memberships.add(
                 Membership(user_id=user.id, organization_id=org.id, role=Role.OWNER)
+            )
+            await LocationRepository(self.db).add(
+                Location(organization_id=org.id, name="Main", timezone=org.timezone)
             )
 
         await self._send_verification(user)

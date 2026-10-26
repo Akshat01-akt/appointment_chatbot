@@ -67,6 +67,19 @@ class StaffService(Base):
     organization_id: Mapped[uuid.UUID] = _org_fk()
 
 
+class StaffLocation(Base):
+    """Which branches a staff member works at."""
+
+    __tablename__ = "staff_locations"
+    staff_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("staff.id", ondelete="CASCADE"), primary_key=True
+    )
+    location_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("locations.id", ondelete="CASCADE"), primary_key=True
+    )
+    organization_id: Mapped[uuid.UUID] = _org_fk()
+
+
 class StaffAvailability(IdTimestampMixin, Base):
     """A weekly working interval in organization-local time. Gaps between intervals are breaks."""
 

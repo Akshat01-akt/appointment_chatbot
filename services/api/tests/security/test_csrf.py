@@ -12,7 +12,7 @@ async def test_cross_site_origin_is_blocked_on_unsafe_methods(client: AsyncClien
     )
     assert response.status_code == 403
     assert response.json()["error"]["code"] == "csrf_blocked"
-    assert (await client.get("/api/v1/locations")).json() == []
+    assert [x["name"] for x in (await client.get("/api/v1/locations")).json()] == ["Main"]
 
 
 async def test_login_from_a_foreign_origin_is_blocked(client: AsyncClient) -> None:

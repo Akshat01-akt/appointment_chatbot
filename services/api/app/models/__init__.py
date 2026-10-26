@@ -4,12 +4,13 @@ from app.models.booking import Appointment, AppointmentStatusHistory, Customer
 from app.models.conversation import Conversation, Message, ReceptionistConfig
 from app.models.knowledge import KnowledgeChunk, KnowledgeDocument
 from app.models.location import Location
-from app.models.organization import Invitation, Membership, Organization
+from app.models.organization import Invitation, Membership, MembershipLocation, Organization
 from app.models.scheduling import (
     AvailabilityException,
     Service,
     Staff,
     StaffAvailability,
+    StaffLocation,
     StaffService,
 )
 from app.models.user import EmailToken, Session, User
@@ -26,6 +27,7 @@ __all__ = [
     "KnowledgeDocument",
     "Location",
     "Membership",
+    "MembershipLocation",
     "Message",
     "Organization",
     "ReceptionistConfig",
@@ -33,6 +35,7 @@ __all__ = [
     "Session",
     "Staff",
     "StaffAvailability",
+    "StaffLocation",
     "StaffService",
     "User",
 ]

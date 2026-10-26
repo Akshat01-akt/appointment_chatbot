@@ -40,6 +40,22 @@ class Membership(IdTimestampMixin, Base):
     role: Mapped[Role] = mapped_column(Enum(Role, native_enum=False, length=30))
 
 
+class MembershipLocation(Base):
+    """Which branches a branch-scoped member (e.g. a branch admin) may access."""
+
+    __tablename__ = "membership_locations"
+
+    membership_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("memberships.id", ondelete="CASCADE"), primary_key=True
+    )
+    location_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("locations.id", ondelete="CASCADE"), primary_key=True
+    )
+    organization_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("organizations.id", ondelete="CASCADE"), index=True
+    )
+
+
 class Invitation(IdTimestampMixin, Base):
     __tablename__ = "invitations"
 

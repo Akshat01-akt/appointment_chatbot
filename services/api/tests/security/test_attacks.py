@@ -121,7 +121,7 @@ async def test_mass_assignment_cannot_grant_privileges_or_change_protected_field
         json={"name": "L", "timezone": "UTC", "organization_id": str(__import__("uuid").uuid4())},
     )
     assert loc.status_code == 201
-    assert len((await c.get("/api/v1/locations")).json()) == 1  # still ours
+    assert len((await c.get("/api/v1/locations")).json()) == 2  # default "Main" + ours
 
 
 async def test_oversized_request_bodies_are_refused_early(client: AsyncClient) -> None:
