@@ -1,0 +1,187 @@
+import uuid
+from datetime import datetime
+
+from sqlalchemy import delete, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.scheduling import (
+    AvailabilityException,
+    Service,
+    Staff,
+    StaffAvailability,
+    StaffService,
+)
+
+
+class ServiceRepository:
+    """Every method filters by `org_id`."""
+
+    def __init__(self, db: AsyncSession) -> None:
+        self.db = db
+
+    async def list_all(self, org_id: uuid.UUID) -> list[Service]:
+        result = await self.db.execute(
+            select(Service).where(Service.organization_id == org_id).order_by(Service.name)
+        )
+        return list(result.scalars())
+
+    async def get(self, org_id: uuid.UUID, service_id: uuid.UUID) -> Service | None:
+        result = await self.db.execute(
+            select(Service).where(Service.organization_id == org_id, Service.id == service_id)
+        )
+        return result.scalar_one_or_none()
+
+    async def count_in_org(self, org_id: uuid.UUID, ids: list[uuid.UUID]) -> int:
+        result = await self.db.execute(
+            select(Service.id).where(Service.organization_id == org_id, Service.id.in_(ids))
+        )
+        return len(result.scalars().all())
+
+    async def add(self, service: Service) -> Service:
+        self.db.add(service)
+        await self.db.flush()
+        return service
+
+    async def delete(self, service: Service) -> None:
+        await self.db.delete(service)
+        await self.db.flush()
+
+
+class StaffRepository:
+    def __init__(self, db: AsyncSession) -> None:
+        self.db = db
+
+    async def list_all(self, org_id: uuid.UUID) -> list[Staff]:
+        result = await self.db.execute(
+            select(Staff).where(Staff.organization_id == org_id).order_by(Staff.name)
+        )
+        return list(result.scalars())
+
+    async def get(self, org_id: uuid.UUID, staff_id: uuid.UUID) -> Staff | None:
+        result = await self.db.execute(
+            select(Staff).where(Staff.organization_id == org_id, Staff.id == staff_id)
+        )
+        return result.scalar_one_or_none()
+
+    async def add(self, staff: Staff) -> Staff:
+        self.db.add(staff)
+        await self.db.flush()
+        return staff
+
+    async def delete(self, staff: Staff) -> None:
+        await self.db.delete(staff)
+        await self.db.flush()
+
+    async def service_ids(
+        self, org_id: uuid.UUID, staff_ids: list[uuid.UUID]
+    ) -> dict[uuid.UUID, list[uuid.UUID]]:
+        result = await self.db.execute(
+            select(StaffService.staff_id, StaffService.service_id).where(
+                StaffService.organization_id == org_id, StaffService.staff_id.in_(staff_ids)
+            )
+        )
+        mapping: dict[uuid.UUID, list[uuid.UUID]] = {sid: [] for sid in staff_ids}
+        for staff_id, service_id in result.all():
+            mapping[staff_id].append(service_id)
+        return mapping
+
+    async def set_services(
+        self, org_id: uuid.UUID, staff_id: uuid.UUID, service_ids: list[uuid.UUID]
+    ) -> None:
+        await self.db.execute(
+            delete(StaffService).where(
+                StaffService.organization_id == org_id, StaffService.staff_id == staff_id
+            )
+        )
+        for service_id in dict.fromkeys(service_ids):
+            self.db.add(
+                StaffService(organization_id=org_id, staff_id=staff_id, service_id=service_id)
+            )
+        await self.db.flush()
+
+    async def eligible_for_service(self, org_id: uuid.UUID, service_id: uuid.UUID) -> list[Staff]:
+        result = await self.db.execute(
+            select(Staff)
+            .join(StaffService, StaffService.staff_id == Staff.id)
+            .where(
+                Staff.organization_id == org_id,
+                Staff.is_active.is_(True),
+                StaffService.service_id == service_id,
+            )
+            .order_by(Staff.name, Staff.id)
+        )
+        return list(result.scalars())
+
+
+class AvailabilityRepository:
+    def __init__(self, db: AsyncSession) -> None:
+        self.db = db
+
+    async def rules(self, org_id: uuid.UUID, staff_ids: list[uuid.UUID]) -> list[StaffAvailability]:
+        result = await self.db.execute(
+            select(StaffAvailability)
+            .where(
+                StaffAvailability.organization_id == org_id,
+                StaffAvailability.staff_id.in_(staff_ids),
+            )
+            .order_by(StaffAvailability.weekday, StaffAvailability.start_time)
+        )
+        return list(result.scalars())
+
+    async def replace_rules(
+        self, org_id: uuid.UUID, staff_id: uuid.UUID, rules: list[StaffAvailability]
+    ) -> None:
+        await self.db.execute(
+            delete(StaffAvailability).where(
+                StaffAvailability.organization_id == org_id, StaffAvailability.staff_id == staff_id
+            )
+        )
+        self.db.add_all(rules)
+        await self.db.flush()
+
+    async def exceptions(
+        self, org_id: uuid.UUID, staff_ids: list[uuid.UUID], start: datetime, end: datetime
+    ) -> list[AvailabilityException]:
+        result = await self.db.execute(
+            select(AvailabilityException).where(
+                AvailabilityException.organization_id == org_id,
+                AvailabilityException.staff_id.in_(staff_ids),
+                AvailabilityException.starts_at < end,
+                AvailabilityException.ends_at > start,
+            )
+        )
+        return list(result.scalars())
+
+    async def list_exceptions(
+        self, org_id: uuid.UUID, staff_id: uuid.UUID
+    ) -> list[AvailabilityException]:
+        result = await self.db.execute(
+            select(AvailabilityException)
+            .where(
+                AvailabilityException.organization_id == org_id,
+                AvailabilityException.staff_id == staff_id,
+            )
+            .order_by(AvailabilityException.starts_at)
+        )
+        return list(result.scalars())
+
+    async def get_exception(
+        self, org_id: uuid.UUID, staff_id: uuid.UUID, exception_id: uuid.UUID
+    ) -> AvailabilityException | None:
+        result = await self.db.execute(
+            select(AvailabilityException).where(
+                AvailabilityException.organization_id == org_id,
+                AvailabilityException.staff_id == staff_id,
+                AvailabilityException.id == exception_id,
+            )
+        )
+        return result.scalar_one_or_none()
+
+    async def add_exception(self, exc: AvailabilityException) -> AvailabilityException:
+        self.db.add(exc)
+        await self.db.flush()
+        return exc
+
+    async def delete_exception(self, exc: AvailabilityException) -> None:
+        await self.db.delete(exc)
+        await self.db.flush()

@@ -1,0 +1,86 @@
+"use client";
+
+import Link from "next/link";
+import { useState } from "react";
+
+import { FormMessage } from "@/components/auth-shell";
+import { PageHeader } from "@/components/dashboard/page-header";
+import { useAppointments, useOrganization, useServices, useStaff } from "@/lib/queries";
+import { addDays, formatDateTime, weekStart, zonedParts, zonedToUtc } from "@/lib/time";
+
+export default function OverviewPage() {
+  const [loadedAt] = useState(() => new Date()); // fixed per visit, keeps rendering pure
+  const org = useOrganization();
+  const timeZone = org.data?.timezone ?? "UTC";
+  const services = useServices();
+  const staff = useStaff();
+
+  // From the start of the local week to 8 weeks ahead: enough for "this week" and "coming up".
+  const monday = weekStart(loadedAt, timeZone);
+  const horizon = addDays(monday, 56);
+  const from = zonedToUtc(monday.year, monday.month, monday.day, 0, 0, timeZone).toISOString();
+  const to = zonedToUtc(horizon.year, horizon.month, horizon.day, 0, 0, timeZone).toISOString();
+  const appointments = useAppointments(from, to);
+
+  if (org.isPending || appointments.isPending || services.isPending || staff.isPending) {
+    return <p className="text-slate" role="status">Loading your overview…</p>;
+  }
+  if (appointments.isError) return <FormMessage>{appointments.error.message}</FormMessage>;
+
+  const now = loadedAt.getTime();
+  const confirmed = appointments.data.filter((a) => a.status === "confirmed");
+  const today = zonedParts(loadedAt, timeZone);
+  const sameDay = (iso: string) => {
+    const p = zonedParts(iso, timeZone);
+    return p.year === today.year && p.month === today.month && p.day === today.day;
+  };
+  const nextMonday = zonedToUtc(...(Object.values(addDays(monday, 7)) as [number, number, number]), 0, 0, timeZone).getTime();
+  const thisWeek = confirmed.filter((a) => new Date(a.start_at).getTime() < nextMonday);
+  const upcoming = confirmed.filter((a) => new Date(a.end_at).getTime() > now).slice(0, 6);
+
+  const stats = [
+    { label: "Today", value: confirmed.filter((a) => sameDay(a.start_at)).length, note: "appointments" },
+    { label: "This week", value: thisWeek.length, note: "appointments" },
+    { label: "Services", value: services.data?.filter((s) => s.is_active).length ?? 0, note: "bookable" },
+    { label: "Team", value: staff.data?.filter((s) => s.is_active).length ?? 0, note: "active staff" },
+  ];
+
+  return (
+    <>
+      <PageHeader title="Overview" description="What's booked and who's working." />
+      <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-line bg-line lg:grid-cols-4">
+        {stats.map((s) => (
+          <div key={s.label} className="bg-surface p-4">
+            <dt className="text-sm text-slate">{s.label}</dt>
+            <dd className="mt-1 font-display text-3xl font-bold">{s.value}</dd>
+            <dd className="mt-1 text-sm text-slate">{s.note}</dd>
+          </div>
+        ))}
+      </dl>
+
+      <section aria-labelledby="upcoming" className="mt-8 max-w-3xl">
+        <div className="mb-3 flex items-baseline justify-between">
+          <h2 id="upcoming" className="font-display text-xl font-bold">Upcoming appointments</h2>
+          <Link href="/dashboard/calendar" className="text-sm font-medium underline">Open calendar</Link>
+        </div>
+        {upcoming.length === 0 ? (
+          <p className="rounded-lg border border-dashed border-line p-4 text-slate">
+            Nothing booked yet. Add services, staff and their hours, then book the first appointment from the calendar.
+          </p>
+        ) : (
+          <ul className="divide-y divide-line rounded-lg border border-line bg-surface">
+            {upcoming.map((a) => (
+              <li key={a.id} className="flex flex-wrap items-center justify-between gap-2 p-4">
+                <div>
+                  <p className="font-semibold">{a.customer_name}</p>
+                  <p className="text-sm text-slate">{a.service_name} with {a.staff_name}</p>
+                </div>
+                <p className="text-sm">{formatDateTime(a.start_at, timeZone)}</p>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </>
+  );
+}

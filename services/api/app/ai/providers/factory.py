@@ -1,0 +1,50 @@
+import anthropic
+
+from app.ai.providers.anthropic_llm import AnthropicLLM
+from app.ai.providers.base import EmbeddingProvider, LLMProvider
+from app.ai.providers.embeddings import HashingEmbeddings
+from app.ai.providers.mock import KnowledgeOnlyLLM
+from app.core.config import get_settings
+
+# Tests install a scripted provider here instead of going through settings.
+_llm_override: LLMProvider | None = None
+_llm: LLMProvider | None = None
+_embeddings: EmbeddingProvider | None = None
+
+
+def set_llm_override(provider: LLMProvider | None) -> None:
+    global _llm_override
+    _llm_override = provider
+
+
+def get_llm_provider() -> LLMProvider:
+    global _llm
+    if _llm_override is not None:
+        return _llm_override
+    if _llm is None:
+        settings = get_settings()
+        if settings.llm_provider == "anthropic":
+            if (
+                settings.anthropic_api_key is None
+                or not settings.anthropic_api_key.get_secret_value()
+            ):
+                raise RuntimeError("LLM_PROVIDER=anthropic requires ANTHROPIC_API_KEY")
+            _llm = AnthropicLLM(
+                anthropic.AsyncAnthropic(
+                    api_key=settings.anthropic_api_key.get_secret_value(),
+                    timeout=settings.llm_timeout_seconds,
+                ),
+                model=settings.llm_model,
+                effort=settings.llm_effort,
+                refusal_fallback=settings.llm_refusal_fallback,
+            )
+        else:
+            _llm = KnowledgeOnlyLLM()
+    return _llm
+
+
+def get_embedding_provider() -> EmbeddingProvider:
+    global _embeddings
+    if _embeddings is None:
+        _embeddings = HashingEmbeddings()
+    return _embeddings

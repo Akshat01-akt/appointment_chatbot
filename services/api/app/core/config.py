@@ -1,0 +1,64 @@
+from functools import lru_cache
+from typing import Literal
+
+from pydantic import Field, PostgresDsn, RedisDsn, SecretStr
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    """Validated application configuration. Fails fast at startup on bad values."""
+
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+
+    app_name: str = "AI Receptionist API"
+    environment: Literal["local", "test", "staging", "production"] = "local"
+    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
+
+    database_url: PostgresDsn
+    redis_url: RedisDsn
+
+    cors_origins: list[str] = Field(default_factory=list)
+    web_base_url: str = "http://localhost:3000"
+
+    session_cookie_name: str = "session"
+    session_ttl_days: int = 14
+    email_token_ttl_hours: int = 24
+    password_reset_ttl_minutes: int = 60
+    invitation_ttl_days: int = 7
+
+    auth_rate_limit_per_minute: int = 10
+    login_max_failures: int = 5  # per account, across all addresses
+    login_lock_seconds: int = 900
+    max_json_body_bytes: int = 500_000
+    max_upload_body_bytes: int = 300_000
+
+    email_backend: Literal["memory", "smtp"] = "smtp"
+    email_from: str = "no-reply@ai-receptionist.local"
+    smtp_host: str = "localhost"
+    smtp_port: int = 1025
+
+    # AI providers. "mock" needs no credentials: it answers from the knowledge base only.
+    llm_provider: Literal["mock", "anthropic"] = "mock"
+    anthropic_api_key: SecretStr | None = None
+    llm_model: str = "claude-opus-5-5"
+    llm_max_tokens: int = Field(default=1024, ge=64, le=8192)
+    llm_effort: Literal["low", "medium", "high"] | None = "low"
+    llm_refusal_fallback: bool = True  # server-side fallback when a safety classifier declines
+    llm_timeout_seconds: float = 45.0
+    chat_max_tool_rounds: int = Field(default=6, ge=1, le=12)
+    chat_max_message_chars: int = Field(default=1000, ge=50, le=8000)
+    chat_rate_limit_per_minute: int = 30
+    chat_max_appointments_per_conversation: int = 3  # stops a visitor filling the calendar
+
+    @property
+    def is_production(self) -> bool:
+        return self.environment == "production"
+
+    @property
+    def allowed_origins(self) -> set[str]:
+        return {*self.cors_origins, self.web_base_url.rstrip("/")}
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

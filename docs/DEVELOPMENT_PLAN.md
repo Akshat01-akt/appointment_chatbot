@@ -1,0 +1,257 @@
+# Development Plan & Progress Tracker
+
+_Last updated: 2026-10-24_ (Phase 1 backend foundation complete; CI unrun)
+
+## Current state
+- The default **Flutter scaffold** lives in `apps/mobile`, separate from the website in `apps/web`. It is untouched; the mobile application will be developed later.
+- Phase 1 backend foundation exists in `services/api` (see Phase 1). No web app, domain tables, or business features yet.
+- The source plan's checklist showed 5/46 items ticked (auth, dashboard overview, confirmations); none are present in this repo, so they are tracked as not started here.
+
+## Open decisions (resolve in Phase 1)
+- [x] **Flutter scaffold:** kept, moved to `apps/mobile` (separate from the website in `apps/web`); the mobile application is developed later.
+- [x] Git: repository initialised; nothing committed yet.
+- [x] Worker system: **ARQ** chosen in Phase 1 (async, Redis-only); revisit if scheduling needs outgrow it.
+- [ ] Auth design: httpOnly cookie sessions vs access/refresh tokens.
+- [ ] Initial LLM, embedding, email providers (behind adapters; mocks first).
+
+## Guiding rules
+1. Backend owns business rules and data; the AI only proposes actions via validated tools.
+2. Tenant isolation and the booking engine come before voice, integrations catalogue, or polish.
+3. One vertical slice at a time: implement → test → document → checkpoint.
+4. Mock adapters for providers until credentials exist; mark live integrations "pending".
+
+## Phase completion gate (mandatory)
+When all modules of a phase are done, before calling the phase complete:
+1. Run the whole suite: unit, API, integration and security tests, `ruff`, `mypy`, migration up/down/drift, web lint/types/build. Repeat concurrency-sensitive tests several times.
+2. Run the **attacker-perspective review** in [SECURITY.md](SECURITY.md#phase-security-gate-mandatory-after-every-phase) (authentication, authorization, input, business-logic abuse, AI, infrastructure, dependencies). Every finding gets a failing test, then a fix.
+3. Exercise the phase's main flows in a browser against the live stack.
+4. Log results in `TESTING.md` and findings/residual risks in the SECURITY.md review log; update the status tables here.
+
+Phases 1, 2, 3 and 5 had their first gate on 2026-10-24 (8 findings fixed). Phase 4 (web) is covered as far as it is built.
+
+## Module completion protocol (mandatory)
+After developing **every module** (e.g. auth, services, staff, availability, appointments, knowledge base, each AI tool, widget, webhooks), do all of the following before starting the next module:
+
+1. **Test the module**
+   - Write and run its unit, integration, and API tests, plus security/tenant-isolation tests where relevant.
+   - Run lint, type check, and migration check.
+   - Fix failures; do not skip or disable tests without a recorded justification.
+2. **Record test evidence** in [TESTING.md](TESTING.md) results log (date, module, suite, actual result).
+3. **Update status tracking** in this file:
+   - Tick the matching phase items and requirements checklist items, update the progress counters.
+   - Add a row to the Module status table and the Change log.
+4. **Update affected docs**: API_SPECIFICATION, DATABASE_SCHEMA (+ migration log), SECURITY, ARCHITECTURE decision log, `.env.example`.
+5. **Record known limitations** and outstanding issues for the module.
+
+A module is `[x]` only when its tests have actually been run and passed. Otherwise leave it `[~]` and note what is failing.
+
+### Module status
+| Module | Phase | Status | Tests run | Last updated | Notes |
+|---|---|---|---|---|---|
+| Project setup (backend) | 1 | Done (CI unrun) | 7 passed; ruff, mypy clean | 2026-10-24 | Web app skeleton deferred to Phase 4 |
+| Auth & sessions | 2 | Done (backend) | 53 passed (suite), ruff, mypy clean; Docker smoke test | 2026-10-24 | No audit log, no 2FA, no per-account lockout (IP rate limit only); duplicate-email register reveals the email exists (accepted tradeoff) |
+| Organizations & memberships | 2 | Done (backend) | covered in same suite | 2026-10-24 | Invite/accept, roles, org update. No role changes/removal, no extra-org creation |
+| Tenant isolation | 2 | Done (app layer) | 8 isolation + 10 RBAC/invitation + 4 CSRF tests | 2026-10-24 | Postgres RLS not added yet |
+| Services | 3 | Done | api tests; wired UI checked in browser | 2026-10-24 | No location scoping |
+| Staff & schedules | 3 | Done | api + isolation tests; browser | 2026-10-24 | Breaks are gaps between intervals; time off is per staff (no org-wide holidays) |
+| Availability engine | 3 | Done | 14 unit tests (DST, breaks, buffers, lead time, horizon) | 2026-10-24 | 15-minute slot grid is fixed |
+| Appointments | 3 | Done (staff-side) | 98-test suite incl. concurrency x25 runs, policy, idempotency, isolation | 2026-10-24 | No holds/expiry, no booking limits, no public endpoints yet |
+| Dashboard UI | 4 | In progress | lint, tsc, build pass; manual browser E2E against the live API (see TESTING.md); **no automated UI tests yet** | 2026-10-24 | Auth, Settings, Overview, Services, Staff, Calendar wired to real API; only Conversations is demo data; one active organization only (first membership), no switcher; no shadcn/ui |
+| LLM/embedding adapters | 5 | Done (live untested) | 7 adapter tests incl. real SDK over mocked transport | 2026-10-24 | No live Claude run yet; embeddings are lexical hashing for dev |
+| Knowledge base | 5 | Done | 12 tests incl. cross-tenant retrieval; browser | 2026-10-24 | txt/md only; indexed inline, not by worker |
+| AI tools & orchestration | 5 | Done (scripted LLM) | ~19 chat tests + isolation tests, 12 clean repeat runs | 2026-10-24 | Behaviour with a real model unverified |
+| Conversations & handoff | 5 | Done (staff side + public API) | chat, inbox, handoff tests; browser | 2026-10-24 | Widget UI is Phase 6; staff see new messages by polling |
+| Widget & public booking | 6 | Not started | — | — | |
+| Notifications | 6 | Not started | — | — | |
+| API keys & webhooks | 7 | Not started | — | — | |
+| Calendar/CRM integrations | 7 | Not started | — | — | |
+| Analytics | 8 | Not started | — | — | |
+| Billing & entitlements | 8 | Not started | — | — | |
+| Platform admin | 8 | Not started | — | — | |
+
+## Phases
+
+### Phase 1 — Foundation & setup
+Milestone: repo boots locally with DB, migrations, health check.
+- [x] `git init`, `.gitignore`, backend layout (`services/api`, `infrastructure`). `apps/web` and `packages/` deferred to Phase 4/6.
+- [x] Docker Compose: API, PostgreSQL (+pgvector), Redis, worker, Mailpit (api/worker/db/redis verified running healthy)
+- [x] FastAPI skeleton: validated config, structured JSON logging with request ids, `/health`, `/ready`
+- [x] SQLAlchemy 2.x async + Alembic baseline migration (extensions `btree_gist`, `vector`); upgrade/downgrade/drift check tested
+- [x] `.env.example` files, pytest harness with isolated test DB
+- [~] CI workflow written (`.github/workflows/ci.yml`); **not yet run on GitHub** (no remote)
+- [ ] Phase 1 checkpoint: initial git commit (awaiting your go-ahead)
+
+### Phase 2 — Auth, organizations, tenant isolation
+Milestone: secure tenant isolation.
+- [x] Users, sessions, email tokens, organizations, memberships, invitations, locations models + migration `0002`
+- [x] Register / login / logout, email verification, password reset (server-side sessions, so no `/auth/refresh`)
+- [x] Tenant-context dependency; repository-level tenant scoping (`locations` as first tenant-owned resource)
+- [ ] Postgres row-level security (defence in depth) — deferred
+- [x] RBAC permission checks for all four org roles; platform admin flag exists but no platform endpoints yet
+- [x] Security tests: cross-tenant access via ID/header/body manipulation, CSRF origin check, rate limiting
+- [ ] Audit log writes for privileged actions — not yet implemented
+- [ ] Member role change / removal, org creation for existing users — not yet implemented
+
+### Phase 3 — Services, staff, scheduling, appointments
+Milestone: bookings work without AI. **Backend done and tested; dashboard wired.**
+- [x] Services (duration, buffers, price, lead time, max advance, cancellation window, active flag)
+- [x] Staff, service assignment, weekly availability (split shifts = breaks), time off (UTC periods)
+- [x] Timezone handling: weekly hours are organization-local, converted per date (DST-safe, unit-tested)
+- [x] Availability engine (pure functions, 14 unit tests) + automatic staff assignment, least busy first
+- [x] Appointment create / reschedule / cancel, status history, customers with consent timestamp
+- [x] Postgres exclusion constraint against overlaps (buffers included); advisory locks; idempotency keys; concurrency tests (25 consecutive clean runs)
+- [x] Policy: lead time, booking horizon, cancellation/reschedule window (enforced for customers, bypassed for staff)
+- [ ] Pending/held bookings with expiry
+- [ ] Per-customer booking limits
+- [ ] Location-specific schedules; staff-to-location assignment
+- [ ] Link a staff login to a staff profile (staff role currently sees all appointments, read-only)
+- [ ] Customer-facing (public) booking endpoints; the customer-actor rules are service-level only and tested there
+- [ ] Audit log entries (status history exists for appointments)
+- [ ] Customer de-duplication race (two simultaneous bookings with a new email can create two customer rows)
+
+### Phase 4 — Dashboard UI
+Started early (website-first) on **demo data**; screens are wired to the real API as Phase 2/3 land.
+- [x] Next.js app `apps/web` (Next 16, Tailwind 4, React Hook Form + Zod + TanStack Query): landing page and dashboard shell.
+- [x] **Wired to the Phase 2 API** (same-origin `/api/v1/*` rewrite to FastAPI, httpOnly cookie): register (invited users join instead of creating an org), login/logout, verify email, forgot/reset password, accept invitation, route guard (`src/proxy.ts` cookie check + API session check), verify-email banner/resend.
+- [x] Settings screen on real data: business details, team list + invite, locations add/delete; read-only UI for roles without write access.
+- [ ] Overview, Calendar, Services, Staff, Conversations still on **labelled demo data** (each page shows a notice) until Phase 3/5 modules exist.
+- [ ] Onboarding wizard, organization settings
+- [ ] Services, staff, business-hours screens
+- [ ] Calendar (day/week/month) and appointment details
+- [ ] Typed API client from OpenAPI
+
+### Phase 5 — AI MVP
+Milestone: AI completes a real booking. **Built and tested against a scripted LLM; not yet run against a live model.**
+- [x] Provider-agnostic LLM and embedding interfaces; scripted LLM for tests, knowledge-only LLM and hashing embeddings for local dev; **Anthropic (Claude) adapter** written and tested over a mocked HTTP transport
+- [ ] **Live Claude run with a real `ANTHROPIC_API_KEY`** (adapter, prompts and tool use unverified end to end), plus a real embedding provider (the hashing embedder is lexical only)
+- [x] Knowledge base: FAQ, text and `.txt`/`.md` upload; chunk, embed (pgvector), index, edit + re-index, delete, status tracking
+- [x] Tenant-filtered retrieval (every query filters by organization); safe fallback when nothing relevant is found
+- [x] Ten typed tools (knowledge, services, hours, availability, customer appointments, prepare booking/reschedule/cancel, confirm, handoff); invalid arguments, unknown tools and cross-tenant ids refused
+- [x] Confirmation before commit: `prepare_*` stages an action; `confirm_pending_action` works only after a later customer message, runs the real appointment service with customer rules, and returns the real outcome
+- [x] Bounded tool rounds (6), timeouts, token cap, per-conversation lock (409 if a reply is in progress), safe fallback + handoff on provider failure, refusal, or loop exhaustion
+- [x] Conversation + message persistence, staff inbox (reply, resolve, hand back), visitor history by secret token, receptionist config with draft/publish/pause, staff preview chat
+- [x] Prompt-injection hardening and tests: reference text escaped and fenced, rules state it is data; unauthorized tool calls refused server-side
+- [ ] PDF/Word parsing; background (worker) indexing
+- [ ] Customer identity verification (customers can only manage appointments made in their own conversation)
+- [ ] Confirmation email after an AI booking (Phase 6)
+- [ ] Per-tenant AI usage metering and quotas (Phase 8)
+- [ ] Audit log entries for AI actions (tool trace is stored on each assistant message)
+
+### Phase 6 — Customer access
+- [ ] Embeddable widget (`packages/widget`) using public widget id only
+- [ ] Public booking page `/book/[slug]`
+- [ ] Email confirmations; reminders; retries and dead-letter handling
+
+### Phase 7 — Integrations
+- [ ] API keys (hashed, scoped, rotatable, revocable)
+- [ ] Signed webhooks, retry policy, delivery logs
+- [ ] Calendar sync and CRM adapters; integration health checks
+
+### Phase 8 — Analytics & commercial
+- [ ] Analytics overview and usage
+- [ ] Subscriptions, entitlements, quotas enforced in backend
+- [ ] Billing provider + webhooks
+- [ ] Platform super-admin console
+
+### Phase 9 — Optional channels
+- [ ] SMS / WhatsApp / voice adapters (after text workflow is stable)
+
+### Phase 10 — Hardening & release
+- [ ] Security review, load testing, E2E (Playwright)
+- [ ] Backups/restore drill, monitoring, deployment docs
+- [ ] Accessibility and responsive audit
+
+## Requirements checklist (from PRD)
+Progress: **15 / 46** (backend only for the three auth items; web screens not yet wired)
+
+**1. Authentication & onboarding**
+- [x] Register, log in/out, email verification, password reset (backend)
+- [x] Create organization, invite team members (backend; organization created at registration)
+- [x] RBAC and session management (backend)
+- [ ] Org-specific settings and onboarding wizard
+
+**2. Receptionist configuration**
+- [ ] Business name, industry, locations, contacts, languages
+- [x] Receptionist name, tone, greeting, fallback
+- [~] Booking policies per service done; configurable intents not
+- [x] Preview/test before publishing
+
+**3. Knowledge base & AI**
+- [x] FAQs, text, documents (txt/md files)
+- [x] Parse, chunk, index, retrieve
+- [x] Org-scoped retrieval isolation
+- [~] Grounding via prompt rules + fallback/handoff; verify with a live model
+- [x] Re-index edits; deletion
+
+**4. Services, staff, calendars**
+- [x] Services: duration, buffers, pricing, rules
+- [~] Staff assigned to services (done) / locations (not yet)
+- [x] Hours, breaks, holidays (per-staff time off), time zones
+- [ ] External calendar sync
+
+**5. Appointment engine**
+- [x] Find slots; validate requests
+- [x] No overlap / double-booking
+- [x] Create, confirm, reschedule, cancel (staff-side)
+- [~] Idempotency, retries, concurrency done; booking expiry/holds not yet
+- [~] Cancellation windows and lead times done; booking limits not yet
+
+**6. Conversations**
+- [~] Public chat API with history done; embeddable widget is Phase 6
+- [ ] Customer details and consent
+- [x] Human handoff
+- [ ] Email/SMS/WhatsApp/voice (optional)
+- [~] Transcripts and failure handling done; delivery status n/a until messaging channels
+
+**7. Notifications**
+- [ ] Booking confirmation/cancellation notices
+- [ ] Reminders and follow-ups
+- [ ] Queue retries, dead-letter
+- [ ] Timezone-aware scheduling, duplicate prevention
+
+**8. Integrations**
+- [ ] Widget and public API
+- [ ] Scoped API keys with rotation
+- [ ] Signed webhooks, retries, logs
+- [ ] Calendar/CRM/messaging adapters
+- [ ] Health checks, usage limits
+
+**9. Dashboard, analytics, billing**
+- [ ] Overview of bookings/conversations/unresolved
+- [ ] Appointment, staff, customer screens
+- [ ] AI/channel/integration monitoring
+- [ ] Plans, quotas, billing provider
+- [ ] Audit logs, export controls, settings
+
+**10. Production readiness**
+- [ ] Unit, integration, API, E2E tests
+- [ ] Rate limiting, validation, abuse prevention
+- [ ] Logging, metrics, tracing, error reporting
+- [ ] Migrations, backups, restore
+- [ ] Accessibility, CI/CD, deployment docs
+
+## MVP acceptance (pilot readiness) — 0 / 12
+- [ ] Two organizations register and configure independent receptionists
+- [ ] No cross-tenant access to customers, appointments, documents, integrations
+- [ ] Owner adds service, staff, hours, exception
+- [ ] Customer gets answer grounded in approved business info
+- [ ] Receptionist offers only real, valid slots
+- [ ] Concurrent bookings cannot conflict
+- [ ] AI obtains confirmation before committing
+- [ ] Confirmation reflects a real successful transaction
+- [ ] Customer can securely reschedule/cancel
+- [ ] Widget installs on external site without exposing privileged credentials
+- [ ] Failed notifications/webhooks retry without duplicate bookings
+- [ ] Tests, migrations, deployment docs, env config available
+
+## Change log
+| Date | Change |
+|---|---|
+| 2026-10-24 | Initial docs created; no implementation started. |
+| 2026-10-24 | First phase security gate (phases 1,2,3,5): 8 findings fixed (NUL-byte 500, body size, account lock, header injection, security headers, open redirect, exposed ports, chat booking spam); 146 backend tests. |
+| 2026-10-24 | Phase 5 built: AI provider layer, knowledge base, receptionist config, tools + orchestrator, public chat + staff inbox, and Studio/Knowledge/Conversations screens. Fixes: dev LLM leaked prompt text; per-conversation lock added. 135 backend tests. |
+| 2026-10-24 | Phase 3 backend (services, staff, availability, appointments) built; fixed a Postgres deadlock under concurrent booking with ordered advisory locks. Dashboard Services/Staff/Calendar/Overview wired. |
+| 2026-10-24 | Website wired to the Phase 2 API (auth flows, guard, Settings). Fixed: legacy timezone names (`Asia/Calcutta`) rejected in Docker (added `tzdata`). |
+| 2026-10-24 | Phase 2 backend auth, organizations, RBAC, tenant isolation implemented; 53 tests pass. Auth design decided: server-side sessions. |
+| 2026-10-24 | Website-first: `apps/web` scaffolded with landing, auth forms and demo dashboard screens. |
+| 2026-10-24 | Phase 1 backend foundation implemented and tested locally (7 tests). ARQ chosen. |

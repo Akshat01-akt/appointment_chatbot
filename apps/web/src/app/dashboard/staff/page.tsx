@@ -1,0 +1,96 @@
+"use client";
+
+import { zodResolver } from "@hookform/resolvers/zod";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { useForm } from "react-hook-form";
+import { z } from "zod";
+
+import { FormMessage } from "@/components/auth-shell";
+import { PageHeader } from "@/components/dashboard/page-header";
+import { StaffCard } from "@/components/dashboard/staff/staff-card";
+import { Button } from "@/components/ui/button";
+import { Field } from "@/components/ui/field";
+import { api } from "@/lib/api";
+import { applyApiError } from "@/lib/form-errors";
+import { useMe, useOrganization, useServices, useStaff } from "@/lib/queries";
+import { canWrite } from "@/lib/types";
+
+const schema = z.object({ name: z.string().min(1, "Enter a name."), title: z.string() });
+type Values = z.infer<typeof schema>;
+
+export default function StaffPage() {
+  const role = useMe().data?.memberships[0]?.role;
+  const canEdit = canWrite(role, "staff");
+  const staff = useStaff();
+  const services = useServices();
+  const organization = useOrganization();
+  const queryClient = useQueryClient();
+  const [adding, setAdding] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+  const {
+    register,
+    handleSubmit,
+    setError,
+    reset,
+    formState: { errors },
+  } = useForm<Values>({ resolver: zodResolver(schema), defaultValues: { name: "", title: "" } });
+
+  const add = useMutation({
+    mutationFn: (v: Values) => api("/staff", { body: { name: v.name, title: v.title || null } }),
+    onSuccess: () => {
+      reset();
+      setAdding(false);
+      queryClient.invalidateQueries({ queryKey: ["staff"] });
+    },
+    onError: (e) => setFormError(applyApiError(e, setError)),
+  });
+
+  const timeZone = organization.data?.timezone ?? "UTC";
+
+  return (
+    <>
+      <PageHeader title="Staff" description="Who customers can book with, and when they work." />
+      {staff.isPending || services.isPending ? (
+        <p className="text-slate" role="status">Loading staff…</p>
+      ) : staff.isError ? (
+        <FormMessage>{staff.error.message}</FormMessage>
+      ) : staff.data.length === 0 ? (
+        <p className="rounded-lg border border-dashed border-line p-4 text-slate">
+          No staff yet. Add the people customers can book, then set their hours.
+        </p>
+      ) : (
+        <ul className="divide-y divide-line rounded-lg border border-line bg-surface">
+          {staff.data.map((s) => (
+            <StaffCard key={s.id} staff={s} services={services.data ?? []} timeZone={timeZone} canEdit={canEdit} />
+          ))}
+        </ul>
+      )}
+
+      {canEdit ? (
+        <div className="mt-6">
+          {adding ? (
+            <form
+              onSubmit={handleSubmit((v) => { setFormError(null); add.mutate(v); })}
+              className="grid max-w-xl gap-4 rounded-lg border border-line bg-surface p-4"
+              noValidate
+            >
+              <h3 className="font-display text-lg font-bold">Add a staff member</h3>
+              {formError ? <FormMessage>{formError}</FormMessage> : null}
+              <Field id="staff-name" label="Name" error={errors.name?.message} {...register("name")} />
+              <Field id="staff-title" label="Title (optional)" error={errors.title?.message} {...register("title")} />
+              <div className="flex gap-3">
+                <Button type="submit" disabled={add.isPending}>{add.isPending ? "Adding…" : "Add staff member"}</Button>
+                <Button type="button" variant="secondary" onClick={() => setAdding(false)}>Cancel</Button>
+              </div>
+            </form>
+          ) : (
+            <Button onClick={() => setAdding(true)}>Add a staff member</Button>
+          )}
+        </div>
+      ) : (
+        <p className="mt-4 text-sm text-slate">Only owners and admins can change staff and schedules.</p>
+      )}
+    </>
+  );
+}

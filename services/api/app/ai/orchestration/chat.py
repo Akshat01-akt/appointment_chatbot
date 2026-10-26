@@ -1,0 +1,240 @@
+"""One customer turn: retrieve knowledge, let the model call tools in a bounded loop, persist."""
+
+import asyncio
+import json
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from typing import Any
+
+import structlog
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.ai.prompts.system import build_system_prompt
+from app.ai.providers.base import (
+    EmbeddingProvider,
+    LLMError,
+    LLMMessage,
+    LLMProvider,
+    LLMResponse,
+    ToolResult,
+)
+from app.ai.tools.definitions import ALL_TOOL_SPECS, ToolContext, run_tool
+from app.core.config import Settings
+from app.models.conversation import (
+    Conversation,
+    ConversationStatus,
+    Message,
+    MessageRole,
+    ReceptionistConfig,
+)
+from app.models.organization import Organization
+from app.repositories.conversations import ConversationRepository
+from app.services.knowledge import KnowledgeService
+
+log = structlog.get_logger()
+
+HISTORY_LIMIT = 30
+MAX_TOOL_RESULT_CHARS = 6000
+UNAVAILABLE_REPLY = "I'm having trouble right now. A team member will follow up with you here."
+HUMAN_REPLY = "A team member has this conversation and will reply here soon."
+
+
+@dataclass
+class ChatResult:
+    reply: str
+    trace: list[dict[str, Any]] = field(default_factory=list)
+
+
+class ChatOrchestrator:
+    def __init__(
+        self,
+        db: AsyncSession,
+        organization: Organization,
+        config: ReceptionistConfig,
+        llm: LLMProvider,
+        embedder: EmbeddingProvider,
+        settings: Settings,
+    ) -> None:
+        self.db = db
+        self.organization = organization
+        self.config = config
+        self.llm = llm
+        self.embedder = embedder
+        self.settings = settings
+        self.conversations = ConversationRepository(db)
+
+    async def handle(self, conversation: Conversation, text: str) -> ChatResult:
+        """Store the customer's message, then answer it. The caller holds the conversation lock."""
+        org_id = self.organization.id
+        if conversation.status == ConversationStatus.RESOLVED:
+            conversation.status = ConversationStatus.AI  # the customer came back
+            conversation.handoff_reason = None
+        await self.conversations.add_message(
+            Message(
+                organization_id=org_id,
+                conversation_id=conversation.id,
+                role=MessageRole.CUSTOMER,
+                content=text,
+            ),
+            conversation,
+        )
+        await self.db.commit()  # the customer's words are kept even if everything below fails
+
+        if conversation.status == ConversationStatus.HUMAN:
+            return ChatResult(HUMAN_REPLY)
+
+        result = await self._run(conversation, text)
+        await self.conversations.add_message(
+            Message(
+                organization_id=org_id,
+                conversation_id=conversation.id,
+                role=MessageRole.ASSISTANT,
+                content=result.reply,
+                tool_trace=result.trace or None,
+            ),
+            conversation,
+        )
+        await self.db.commit()
+        return result
+
+    # ------------------------------------------------------------------------------ internals
+    async def _run(self, conversation: Conversation, text: str) -> ChatResult:
+        org_id = self.organization.id
+        now = datetime.now(UTC)
+        trace: list[dict[str, Any]] = []
+
+        hits = await KnowledgeService(self.db, org_id, self.embedder).search(text, limit=3)
+        system = build_system_prompt(
+            organization=self.organization,
+            config=self.config,
+            hits=hits,
+            now_local=now.astimezone(_tz(self.organization.timezone)),
+        )
+        history = await self._history(conversation)
+        ctx = ToolContext(
+            db=self.db,
+            org_id=org_id,
+            timezone=self.organization.timezone,
+            conversation=conversation,
+            embedder=self.embedder,
+            now=now,
+            customer_message_count=await self._customer_message_count(conversation),
+        )
+
+        for _ in range(self.settings.chat_max_tool_rounds):
+            try:
+                async with asyncio.timeout(self.settings.llm_timeout_seconds + 5):
+                    response = await self.llm.complete(
+                        system=system,
+                        messages=history,
+                        tools=ALL_TOOL_SPECS,
+                        max_tokens=self.settings.llm_max_tokens,
+                    )
+            except (LLMError, TimeoutError, Exception) as error:
+                log.exception("llm_failed", conversation_id=str(conversation.id))
+                trace.append({"event": "llm_unavailable", "error": type(error).__name__})
+                return self._handoff(
+                    conversation, "The assistant was unavailable.", UNAVAILABLE_REPLY, trace
+                )
+
+            if response.stop == "refusal":
+                trace.append({"event": "refusal"})
+                return self._handoff(
+                    conversation,
+                    "The assistant declined to answer.",
+                    self.config.fallback_message,
+                    trace,
+                )
+
+            if response.stop != "tool_use" or not response.tool_calls:
+                reply = response.text.strip() or self.config.fallback_message
+                return ChatResult(reply, trace)
+
+            history.append(
+                LLMMessage(
+                    role="assistant",
+                    text=response.text,
+                    tool_calls=response.tool_calls,
+                    provider_data=response.provider_data,
+                )
+            )
+            history.append(
+                LLMMessage(
+                    role="tool_results", tool_results=await self._execute(ctx, response, trace)
+                )
+            )
+
+        trace.append({"event": "tool_rounds_exhausted"})
+        return self._handoff(
+            conversation,
+            "The assistant could not finish the request.",
+            self.config.fallback_message,
+            trace,
+        )
+
+    async def _execute(
+        self, ctx: ToolContext, response: LLMResponse, trace: list[dict[str, Any]]
+    ) -> list[ToolResult]:
+        results: list[ToolResult] = []
+        for call in response.tool_calls:
+            try:
+                output, is_error = await run_tool(ctx, call.name, call.arguments)
+            except Exception:
+                log.exception("tool_crashed", tool=call.name)
+                await self.db.rollback()
+                output, is_error = (
+                    {"error": "internal_error", "message": "That action failed."},
+                    True,
+                )
+            payload = json.dumps(output, default=str)
+            if len(payload) > MAX_TOOL_RESULT_CHARS:
+                payload = payload[:MAX_TOOL_RESULT_CHARS] + '..."truncated"'
+            trace.append(
+                {
+                    "tool": call.name,
+                    "arguments": call.arguments,
+                    "result": output,
+                    "error": is_error,
+                }
+            )
+            results.append(ToolResult(call.id, payload, is_error))
+        return results
+
+    def _handoff(
+        self, conversation: Conversation, reason: str, reply: str, trace: list[dict[str, Any]]
+    ) -> ChatResult:
+        conversation.status = ConversationStatus.HUMAN
+        conversation.handoff_reason = reason
+        return ChatResult(reply, trace)
+
+    async def _history(self, conversation: Conversation) -> list[LLMMessage]:
+        rows = await self.conversations.messages(self.organization.id, conversation.id)
+        messages = [
+            LLMMessage(
+                role="user" if m.role == MessageRole.CUSTOMER else "assistant",
+                text=m.content if m.role != MessageRole.STAFF else f"[Team member] {m.content}",
+            )
+            for m in rows[-HISTORY_LIMIT:]
+        ]
+        while messages and messages[0].role != "user":
+            messages.pop(0)  # the model needs the customer to speak first
+        return messages
+
+    async def _customer_message_count(self, conversation: Conversation) -> int:
+        result = await self.db.execute(
+            select(func.count())
+            .select_from(Message)
+            .where(
+                Message.organization_id == self.organization.id,
+                Message.conversation_id == conversation.id,
+                Message.role == MessageRole.CUSTOMER,
+            )
+        )
+        return int(result.scalar_one())
+
+
+def _tz(name: str) -> Any:
+    from zoneinfo import ZoneInfo
+
+    return ZoneInfo(name)

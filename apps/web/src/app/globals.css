@@ -1,0 +1,120 @@
+@import "tailwindcss";
+
+:root {
+  --bg: #eef2f4;
+  --surface: #ffffff;
+  --ink: #0e2230;
+  --slate: #566872;
+  --line: #d3dce1;
+  --booked: #0b7a6b;
+  --booked-soft: #dcf0ec;
+  --on-booked: #ffffff;
+  --hold: #8a5f00;
+  --hold-soft: #fbefd0;
+  --danger: #b4342b;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0b161e;
+    --surface: #112431;
+    --ink: #e8eff2;
+    --slate: #9db0ba;
+    --line: #25394a;
+    --booked: #45c9b4;
+    --booked-soft: #123a3a;
+    --on-booked: #082a26;
+    --hold: #f0bc4f;
+    --hold-soft: #3a2d0f;
+    --danger: #ff8a80;
+  }
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-ink: var(--ink);
+  --color-slate: var(--slate);
+  --color-line: var(--line);
+  --color-booked: var(--booked);
+  --color-booked-soft: var(--booked-soft);
+  --color-on-booked: var(--on-booked);
+  --color-hold: var(--hold);
+  --color-hold-soft: var(--hold-soft);
+  --color-danger: var(--danger);
+  --font-sans: var(--font-body);
+  --font-display: var(--font-display);
+}
+
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-body), system-ui, sans-serif;
+}
+
+:focus-visible {
+  outline: 2px solid var(--booked);
+  outline-offset: 2px;
+}
+
+/* Hero demo: a chat that books a slot. Pure CSS so it works without JavaScript. */
+.demo-msg {
+  opacity: 0;
+  transform: translateY(4px);
+  animation: demo-in 0.4s ease-out forwards;
+  animation-delay: calc(var(--i) * 1.5s);
+}
+
+@keyframes demo-in {
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes demo-show {
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes demo-hide {
+  to {
+    opacity: 0;
+  }
+}
+
+.slot-open {
+  animation: demo-hide 0.2s 4.5s forwards;
+}
+
+.slot-hold {
+  opacity: 0;
+  animation:
+    demo-show 0.2s 4.5s forwards,
+    demo-hide 0.2s 7.5s forwards;
+}
+
+.slot-booked {
+  opacity: 0;
+  animation: demo-show 0.3s 7.5s forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .demo-msg {
+    opacity: 1;
+    transform: none;
+    animation: none;
+  }
+
+  .slot-open,
+  .slot-hold {
+    opacity: 0;
+    animation: none;
+  }
+
+  .slot-booked {
+    opacity: 1;
+    animation: none;
+  }
+}

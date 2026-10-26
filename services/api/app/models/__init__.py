@@ -1,0 +1,38 @@
+"""SQLAlchemy models. Import each model module here so Alembic sees it on Base.metadata."""
+
+from app.models.booking import Appointment, AppointmentStatusHistory, Customer
+from app.models.conversation import Conversation, Message, ReceptionistConfig
+from app.models.knowledge import KnowledgeChunk, KnowledgeDocument
+from app.models.location import Location
+from app.models.organization import Invitation, Membership, Organization
+from app.models.scheduling import (
+    AvailabilityException,
+    Service,
+    Staff,
+    StaffAvailability,
+    StaffService,
+)
+from app.models.user import EmailToken, Session, User
+
+__all__ = [
+    "Appointment",
+    "AppointmentStatusHistory",
+    "AvailabilityException",
+    "Conversation",
+    "Customer",
+    "EmailToken",
+    "Invitation",
+    "KnowledgeChunk",
+    "KnowledgeDocument",
+    "Location",
+    "Membership",
+    "Message",
+    "Organization",
+    "ReceptionistConfig",
+    "Service",
+    "Session",
+    "Staff",
+    "StaffAvailability",
+    "StaffService",
+    "User",
+]
