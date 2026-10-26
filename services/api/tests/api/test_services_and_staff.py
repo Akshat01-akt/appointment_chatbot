@@ -151,23 +151,25 @@ async def test_roles_can_read_but_only_admins_change_services_and_staff(
         ).status_code == 204
         return member
 
-    staff = await join("staff@example.com", "staff")
-    manager = await join("mgr@example.com", "receptionist_manager")
+    staff = await join("staff@example.com", "receptionist")
+    manager = await join("mgr@example.com", "branch_admin")
 
     for member in (staff, manager):
         assert (await member.get("/api/v1/services")).status_code == 200
         assert (await member.get("/api/v1/staff")).status_code == 200
         denied = await member.post("/api/v1/services", json={"name": "X", "duration_minutes": 30})
         assert denied.status_code == 403
-        assert (await member.post("/api/v1/staff", json={"name": "X"})).status_code == 403
-        assert (
-            await member.put(f"/api/v1/staff/{salon.staff_id}/availability", json={"rules": []})
-        ).status_code == 403
 
-    # Managers run the calendar; staff only look at it.
+    # Receptionists cannot change the team; branch admins can.
+    assert (await staff.post("/api/v1/staff", json={"name": "X"})).status_code == 403
+    assert (
+        await staff.put(f"/api/v1/staff/{salon.staff_id}/availability", json={"rules": []})
+    ).status_code == 403
+    assert (await manager.post("/api/v1/staff", json={"name": "X"})).status_code == 201
+
+    # Both book and see customers (patient scope is enforced in a later task).
     booking = salon.booking(local_start(3, 10))
-    assert (await staff.post("/api/v1/appointments", json=booking)).status_code == 403
-    assert (await manager.post("/api/v1/appointments", json=booking)).status_code == 201
+    assert (await staff.post("/api/v1/appointments", json=booking)).status_code == 201
     assert (await staff.get("/api/v1/appointments")).status_code == 200
-    assert (await staff.get("/api/v1/customers")).status_code == 403
+    assert (await staff.get("/api/v1/customers")).status_code == 200
     assert (await manager.get("/api/v1/customers")).status_code == 200

@@ -34,14 +34,14 @@ async def test_invited_user_joins_with_the_invited_role(
     client_factory: ClientFactory, outbox: Outbox
 ) -> None:
     owner = await _owner(client_factory, outbox)
-    staff = await _join(client_factory, outbox, owner, "staff@example.com", "staff")
+    staff = await _join(client_factory, outbox, owner, "staff@example.com", "receptionist")
 
     me = (await staff.get("/api/v1/auth/me")).json()
-    assert [m["role"] for m in me["memberships"]] == ["staff"]
+    assert [m["role"] for m in me["memberships"]] == ["receptionist"]
     members = {
         m["email"]: m["role"] for m in (await owner.get("/api/v1/organizations/me/members")).json()
     }
-    assert members == {"owner@example.com": "owner", "staff@example.com": "staff"}
+    assert members == {"owner@example.com": "owner", "staff@example.com": "receptionist"}
 
 
 async def test_staff_can_read_but_not_write_or_invite(
@@ -49,7 +49,7 @@ async def test_staff_can_read_but_not_write_or_invite(
 ) -> None:
     owner = await _owner(client_factory, outbox)
     await owner.post("/api/v1/locations", json={"name": "Main", "timezone": "Asia/Kolkata"})
-    staff = await _join(client_factory, outbox, owner, "staff@example.com", "staff")
+    staff = await _join(client_factory, outbox, owner, "staff@example.com", "receptionist")
 
     assert (await staff.get("/api/v1/locations")).status_code == 200
     assert (
@@ -60,28 +60,33 @@ async def test_staff_can_read_but_not_write_or_invite(
     ).status_code == 403
     assert (await staff.get("/api/v1/organizations/me/members")).status_code == 403
     denied = await staff.post(
-        "/api/v1/organizations/me/invitations", json={"email": "x@example.com", "role": "staff"}
+        "/api/v1/organizations/me/invitations",
+        json={"email": "x@example.com", "role": "receptionist"},
     )
     assert denied.status_code == 403
 
 
-async def test_manager_can_view_team_but_not_invite(
+async def test_branch_admin_can_view_team_and_invite(
     client_factory: ClientFactory, outbox: Outbox
 ) -> None:
     owner = await _owner(client_factory, outbox)
-    manager = await _join(client_factory, outbox, owner, "mgr@example.com", "receptionist_manager")
+    manager = await _join(client_factory, outbox, owner, "mgr@example.com", "branch_admin")
     assert (await manager.get("/api/v1/organizations/me/members")).status_code == 200
-    denied = await manager.post(
-        "/api/v1/organizations/me/invitations", json={"email": "x@example.com", "role": "staff"}
+    invited = await manager.post(
+        "/api/v1/organizations/me/invitations",
+        json={"email": "x@example.com", "role": "receptionist"},
     )
-    assert denied.status_code == 403
+    assert invited.status_code == 201
+    assert (
+        await manager.patch("/api/v1/organizations/me", json={"name": "Mine now"})
+    ).status_code == 403
 
 
 async def test_only_an_owner_can_invite_another_owner(
     client_factory: ClientFactory, outbox: Outbox
 ) -> None:
     owner = await _owner(client_factory, outbox)
-    admin = await _join(client_factory, outbox, owner, "admin@example.com", "admin")
+    admin = await _join(client_factory, outbox, owner, "admin@example.com", "clinic_admin")
 
     refused = await admin.post(
         "/api/v1/organizations/me/invitations", json={"email": "o2@example.com", "role": "owner"}
@@ -97,7 +102,8 @@ async def test_unverified_inviter_is_blocked(client_factory: ClientFactory) -> N
     c = client_factory()
     await register(c, "owner@example.com", "Alpha Salon")
     response = await c.post(
-        "/api/v1/organizations/me/invitations", json={"email": "x@example.com", "role": "staff"}
+        "/api/v1/organizations/me/invitations",
+        json={"email": "x@example.com", "role": "receptionist"},
     )
     assert response.status_code == 403
     assert response.json()["error"]["code"] == "email_not_verified"
@@ -109,7 +115,7 @@ async def test_invitation_only_works_for_the_invited_email_and_once(
     owner = await _owner(client_factory, outbox)
     await owner.post(
         "/api/v1/organizations/me/invitations",
-        json={"email": "invitee@example.com", "role": "staff"},
+        json={"email": "invitee@example.com", "role": "receptionist"},
     )
     token = token_from(outbox, "invitee@example.com", "invited")
 
@@ -135,9 +141,10 @@ async def test_cannot_invite_an_existing_member(
     client_factory: ClientFactory, outbox: Outbox
 ) -> None:
     owner = await _owner(client_factory, outbox)
-    await _join(client_factory, outbox, owner, "staff@example.com", "staff")
+    await _join(client_factory, outbox, owner, "staff@example.com", "receptionist")
     again = await owner.post(
-        "/api/v1/organizations/me/invitations", json={"email": "staff@example.com", "role": "admin"}
+        "/api/v1/organizations/me/invitations",
+        json={"email": "staff@example.com", "role": "clinic_admin"},
     )
     assert again.status_code == 409
 
@@ -148,7 +155,8 @@ async def test_user_in_two_orgs_must_choose_one(
     owner_a = await _owner(client_factory, outbox, "a@example.com", "Alpha")
     owner_b = await _owner(client_factory, outbox, "b@example.com", "Beta")
     await owner_a.post(
-        "/api/v1/organizations/me/invitations", json={"email": "b@example.com", "role": "staff"}
+        "/api/v1/organizations/me/invitations",
+        json={"email": "b@example.com", "role": "receptionist"},
     )
     token = token_from(outbox, "b@example.com", "invited")
     assert (
@@ -165,7 +173,7 @@ async def test_user_in_two_orgs_must_choose_one(
         "/api/v1/organizations/me", headers={"X-Organization-ID": alpha["organization_id"]}
     )
     assert chosen.json()["name"] == "Alpha"
-    # Role is per organization: staff in Alpha cannot write there, but owns Beta.
+    # Role is per organization: receptionist in Alpha cannot write there, but owns Beta.
     assert (
         await owner_b.patch(
             "/api/v1/organizations/me",
