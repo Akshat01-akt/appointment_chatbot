@@ -1,4 +1,5 @@
 import uuid
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, status
 from sqlalchemy.exc import IntegrityError
@@ -9,6 +10,8 @@ from app.core.permissions import Permission
 from app.db.session import get_session
 from app.dependencies.auth import TenantContext, require_permission
 from app.models.scheduling import AvailabilityException, Staff, StaffAvailability
+from app.repositories.appointments import AppointmentRepository
+from app.repositories.locations import LocationRepository
 from app.repositories.scheduling import AvailabilityRepository, ServiceRepository, StaffRepository
 from app.schemas.scheduling import (
     AvailabilityRule,
@@ -16,9 +19,11 @@ from app.schemas.scheduling import (
     ExceptionCreate,
     ExceptionOut,
     StaffCreate,
+    StaffLocationIds,
     StaffOut,
     StaffUpdate,
 )
+from app.services.appointments import lock_staff
 
 router = APIRouter(prefix="/staff", tags=["staff"])
 
@@ -85,6 +90,9 @@ async def create_staff(
         Staff(organization_id=ctx.org_id, name=data.name, title=data.title, email=data.email)
     )
     await repo.set_services(ctx.org_id, staff.id, data.service_ids)
+    sole = await LocationRepository(db).default_for_org(ctx.org_id)
+    if sole is not None:  # a single-branch clinic: everyone works there
+        await repo.set_locations(ctx.org_id, staff.id, [sole.id])
     await db.commit()
     return await _out(db, ctx, staff)
 
@@ -154,6 +162,13 @@ async def replace_weekly_hours(
     db: AsyncSession = Depends(get_session),
 ) -> AvailabilityRules:
     await _staff(ctx, db, staff_id)
+    if data.overlapping():
+        raise AppError(
+            422,
+            "overlapping_hours",
+            "Working intervals on the same day must not overlap, even at different branches.",
+        )
+    rules = await _with_branches(ctx, db, staff_id, data.rules)
     await AvailabilityRepository(db).replace_rules(
         ctx.org_id,
         staff_id,
@@ -161,15 +176,85 @@ async def replace_weekly_hours(
             StaffAvailability(
                 organization_id=ctx.org_id,
                 staff_id=staff_id,
+                location_id=r.location_id,
                 weekday=r.weekday,
                 start_time=r.start_time,
                 end_time=r.end_time,
             )
-            for r in data.rules
+            for r in rules
         ],
     )
     await db.commit()
-    return data
+    return AvailabilityRules(rules=rules)
+
+
+async def _with_branches(
+    ctx: TenantContext, db: AsyncSession, staff_id: uuid.UUID, rules: list[AvailabilityRule]
+) -> list[AvailabilityRule]:
+    """Fill in the sole active branch where none is given, then check every branch."""
+    if any(r.location_id is None for r in rules):
+        sole = await LocationRepository(db).default_for_org(ctx.org_id)
+        if sole is None:
+            raise AppError(
+                422, "branch_required", "This clinic has several branches. Choose one per interval."
+            )
+        rules = [
+            r if r.location_id else r.model_copy(update={"location_id": sole.id}) for r in rules
+        ]
+    active = {x.id for x in await LocationRepository(db).list_active(ctx.org_id)}
+    allowed = active & set(await StaffRepository(db).location_ids(ctx.org_id, staff_id))
+    if any(r.location_id not in allowed for r in rules):
+        raise AppError(
+            422,
+            "staff_not_at_branch",
+            "This person does not work at that branch, or the branch is inactive.",
+        )
+    return rules
+
+
+@router.get("/{staff_id}/locations")
+async def get_staff_locations(
+    staff_id: uuid.UUID,
+    ctx: TenantContext = Depends(require_permission(Permission.ACCESS_MANAGE)),
+    db: AsyncSession = Depends(get_session),
+) -> StaffLocationIds:
+    await _staff(ctx, db, staff_id)
+    return StaffLocationIds(
+        location_ids=await StaffRepository(db).location_ids(ctx.org_id, staff_id)
+    )
+
+
+@router.put("/{staff_id}/locations")
+async def replace_staff_locations(
+    staff_id: uuid.UUID,
+    data: StaffLocationIds,
+    ctx: TenantContext = Depends(require_permission(Permission.ACCESS_MANAGE)),
+    db: AsyncSession = Depends(get_session),
+) -> StaffLocationIds:
+    """Set the branches a staff member works at. Their hours at a removed branch are deleted."""
+    await _staff(ctx, db, staff_id)
+    wanted = list(dict.fromkeys(data.location_ids))
+    if await LocationRepository(db).ids_in_org(ctx.org_id, wanted) != set(wanted):
+        raise AppError(422, "unknown_location", "One or more branches do not exist.")
+    repo = StaffRepository(db)
+    # Hold this person's booking lock, so no booking can land at a branch we are removing.
+    await lock_staff(db, ctx.org_id, [staff_id])
+    removed = [x for x in await repo.location_ids(ctx.org_id, staff_id) if x not in wanted]
+    if removed:
+        upcoming = await AppointmentRepository(db).has_upcoming(
+            ctx.org_id, removed, datetime.now(UTC), staff_id=staff_id
+        )
+        if upcoming:
+            raise AppError(
+                409,
+                "staff_has_bookings",
+                "This person has upcoming appointments at a branch being removed. "
+                "Move or cancel them first.",
+            )
+        await AvailabilityRepository(db).delete_rules_at(ctx.org_id, staff_id, removed)
+    await repo.set_locations(ctx.org_id, staff_id, wanted)
+    await db.commit()
+    return StaffLocationIds(location_ids=await repo.location_ids(ctx.org_id, staff_id))
 
 
 @router.get("/{staff_id}/exceptions")

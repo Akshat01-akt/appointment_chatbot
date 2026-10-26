@@ -78,6 +78,9 @@ class AvailabilityRule(BaseModel):
     weekday: Annotated[int, Field(ge=0, le=6, description="0 = Monday")]
     start_time: time
     end_time: time
+    location_id: uuid.UUID | None = Field(
+        default=None, description="Branch; omit when the organization has one active branch"
+    )
 
     @model_validator(mode="after")
     def _ordered(self) -> "AvailabilityRule":
@@ -89,8 +92,8 @@ class AvailabilityRule(BaseModel):
 class AvailabilityRules(BaseModel):
     rules: list[AvailabilityRule]
 
-    @model_validator(mode="after")
-    def _no_overlap(self) -> "AvailabilityRules":
+    def overlapping(self) -> bool:
+        """Whether two intervals on one weekday overlap, whatever their branches."""
         by_day: dict[int, list[AvailabilityRule]] = {}
         for rule in self.rules:
             by_day.setdefault(rule.weekday, []).append(rule)
@@ -98,8 +101,12 @@ class AvailabilityRules(BaseModel):
             ordered = sorted(day_rules, key=lambda r: r.start_time)
             for a, b in zip(ordered, ordered[1:], strict=False):
                 if b.start_time < a.end_time:
-                    raise ValueError("working intervals on the same day must not overlap")
-        return self
+                    return True
+        return False
+
+
+class StaffLocationIds(BaseModel):
+    location_ids: list[uuid.UUID]
 
 
 class ExceptionCreate(BaseModel):
@@ -125,5 +132,6 @@ class ExceptionOut(BaseModel):
 
 class SlotOut(BaseModel):
     staff_id: uuid.UUID
+    location_id: uuid.UUID
     start_at: AwareDatetime
     end_at: AwareDatetime

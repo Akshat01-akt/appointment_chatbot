@@ -44,7 +44,10 @@ async def get_availability(
         raise AppError(404, "not_found", "Service not found.")
     availability = AvailabilityService(db, ctx.org_id, ctx.organization.timezone)
     slots = await availability.slots(service, day, staff_id=staff_id, enforce_lead_time=False)
-    return [SlotOut(staff_id=s.staff_id, start_at=s.start, end_at=s.end) for s in slots]
+    return [
+        SlotOut(staff_id=s.staff_id, location_id=s.location_id, start_at=s.start, end_at=s.end)
+        for s in slots
+    ]
 
 
 @router.post("/appointments", status_code=status.HTTP_201_CREATED)

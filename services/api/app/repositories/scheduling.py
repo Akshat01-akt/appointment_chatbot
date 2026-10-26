@@ -4,11 +4,13 @@ from datetime import datetime
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.location import Location
 from app.models.scheduling import (
     AvailabilityException,
     Service,
     Staff,
     StaffAvailability,
+    StaffLocation,
     StaffService,
 )
 
@@ -99,6 +101,38 @@ class StaffRepository:
             )
         await self.db.flush()
 
+    async def location_ids(self, org_id: uuid.UUID, staff_id: uuid.UUID) -> list[uuid.UUID]:
+        result = await self.db.execute(
+            select(StaffLocation.location_id)
+            .join(Location, Location.id == StaffLocation.location_id)
+            .where(StaffLocation.organization_id == org_id, StaffLocation.staff_id == staff_id)
+            .order_by(Location.created_at, Location.id)
+        )
+        return list(result.scalars())
+
+    async def ids_at_location(self, org_id: uuid.UUID, location_id: uuid.UUID) -> list[uuid.UUID]:
+        result = await self.db.execute(
+            select(StaffLocation.staff_id).where(
+                StaffLocation.organization_id == org_id, StaffLocation.location_id == location_id
+            )
+        )
+        return list(result.scalars())
+
+    async def set_locations(
+        self, org_id: uuid.UUID, staff_id: uuid.UUID, location_ids: list[uuid.UUID]
+    ) -> None:
+        """Callers must have checked that every location belongs to `org_id`."""
+        await self.db.execute(
+            delete(StaffLocation).where(
+                StaffLocation.organization_id == org_id, StaffLocation.staff_id == staff_id
+            )
+        )
+        for location_id in dict.fromkeys(location_ids):
+            self.db.add(
+                StaffLocation(organization_id=org_id, staff_id=staff_id, location_id=location_id)
+            )
+        await self.db.flush()
+
     async def eligible_for_service(self, org_id: uuid.UUID, service_id: uuid.UUID) -> list[Staff]:
         result = await self.db.execute(
             select(Staff)
@@ -117,16 +151,32 @@ class AvailabilityRepository:
     def __init__(self, db: AsyncSession) -> None:
         self.db = db
 
-    async def rules(self, org_id: uuid.UUID, staff_ids: list[uuid.UUID]) -> list[StaffAvailability]:
-        result = await self.db.execute(
-            select(StaffAvailability)
-            .where(
-                StaffAvailability.organization_id == org_id,
-                StaffAvailability.staff_id.in_(staff_ids),
+    async def rules(
+        self, org_id: uuid.UUID, staff_ids: list[uuid.UUID], *, active_branches_only: bool = False
+    ) -> list[StaffAvailability]:
+        query = select(StaffAvailability).where(
+            StaffAvailability.organization_id == org_id,
+            StaffAvailability.staff_id.in_(staff_ids),
+        )
+        if active_branches_only:
+            query = query.join(Location, Location.id == StaffAvailability.location_id).where(
+                Location.is_active.is_(True)
             )
-            .order_by(StaffAvailability.weekday, StaffAvailability.start_time)
+        result = await self.db.execute(
+            query.order_by(StaffAvailability.weekday, StaffAvailability.start_time)
         )
         return list(result.scalars())
+
+    async def delete_rules_at(
+        self, org_id: uuid.UUID, staff_id: uuid.UUID, location_ids: list[uuid.UUID]
+    ) -> None:
+        await self.db.execute(
+            delete(StaffAvailability).where(
+                StaffAvailability.organization_id == org_id,
+                StaffAvailability.staff_id == staff_id,
+                StaffAvailability.location_id.in_(location_ids),
+            )
+        )
 
     async def replace_rules(
         self, org_id: uuid.UUID, staff_id: uuid.UUID, rules: list[StaffAvailability]

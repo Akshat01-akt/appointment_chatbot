@@ -64,6 +64,10 @@ class Appointment(IdTimestampMixin, Base):
     service_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("services.id", ondelete="RESTRICT"), index=True
     )
+    # The branch of the availability interval the booked slot came from.
+    location_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("locations.id", ondelete="RESTRICT"), index=True
+    )
     start_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
     end_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     blocked_start: Mapped[datetime] = mapped_column(DateTime(timezone=True))

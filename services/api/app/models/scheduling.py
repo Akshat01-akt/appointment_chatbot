@@ -93,6 +93,9 @@ class StaffAvailability(IdTimestampMixin, Base):
     staff_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("staff.id", ondelete="CASCADE"), index=True
     )
+    location_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("locations.id", ondelete="CASCADE")
+    )
     weekday: Mapped[int] = mapped_column(Integer)  # 0 = Monday
     start_time: Mapped[time] = mapped_column(Time)
     end_time: Mapped[time] = mapped_column(Time)

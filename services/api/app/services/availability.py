@@ -3,7 +3,8 @@
 Weekly working hours are local time in the organization's timezone. Each date is converted to UTC
 separately, so daylight-saving changes are handled. A slot is offered only if it fits inside a
 working interval, respects the service's lead time and booking horizon, does not touch a leave
-period, and its buffered range does not overlap another confirmed appointment.
+period, and its buffered range does not overlap another confirmed appointment. Each slot carries
+the branch of the interval it came from.
 """
 
 import uuid
@@ -20,6 +21,7 @@ class WorkingInterval:
     weekday: int  # 0 = Monday
     start: time
     end: time
+    location_id: uuid.UUID  # the branch the staff member works at during this interval
 
 
 @dataclass(frozen=True)
@@ -53,6 +55,7 @@ class Slot:
     staff_id: uuid.UUID
     start: datetime  # UTC
     end: datetime
+    location_id: uuid.UUID
 
     @property
     def period(self) -> Period:
@@ -91,7 +94,7 @@ def compute_slots(
 
             start = window_start
             while start + rules.duration <= window_end:
-                slot = Slot(schedule.staff_id, start, start + rules.duration)
+                slot = Slot(schedule.staff_id, start, start + rules.duration, interval.location_id)
                 if (
                     earliest <= start <= latest
                     and not any(slot.period.overlaps(e) for e in schedule.exceptions)

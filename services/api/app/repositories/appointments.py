@@ -123,6 +123,33 @@ class AppointmentRepository:
         )
         return {staff_id: count for staff_id, count in result.all()}
 
+    async def exists_at_location(self, org_id: uuid.UUID, location_id: uuid.UUID) -> bool:
+        """Any appointment at the branch, past or future, in any status."""
+        result = await self.db.execute(
+            select(Appointment.id)
+            .where(Appointment.organization_id == org_id, Appointment.location_id == location_id)
+            .limit(1)
+        )
+        return result.first() is not None
+
+    async def has_upcoming(
+        self,
+        org_id: uuid.UUID,
+        location_ids: list[uuid.UUID],
+        now: datetime,
+        staff_id: uuid.UUID | None = None,
+    ) -> bool:
+        """A confirmed appointment that has not ended yet at one of the branches."""
+        query = select(Appointment.id).where(
+            Appointment.organization_id == org_id,
+            Appointment.location_id.in_(location_ids),
+            Appointment.status == AppointmentStatus.CONFIRMED,
+            Appointment.end_at > now,
+        )
+        if staff_id is not None:
+            query = query.where(Appointment.staff_id == staff_id)
+        return (await self.db.execute(query.limit(1))).first() is not None
+
     async def add(self, appointment: Appointment) -> Appointment:
         self.db.add(appointment)
         await self.db.flush()

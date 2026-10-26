@@ -1,4 +1,3 @@
-import pytest
 from httpx import AsyncClient
 from sqlalchemy import func, select
 
@@ -65,7 +64,6 @@ async def test_branch_without_bookings_can_be_deactivated_and_reactivated(
     assert on.json()["is_active"] is True
 
 
-@pytest.mark.xfail(strict=True, reason="needs appointments.location_id (Task 4)")
 async def test_deleting_branch_with_appointments_is_refused(client: AsyncClient) -> None:
     salon = await make_salon(client)
     branch_id = (await client.get("/api/v1/locations")).json()[0]["id"]
@@ -77,7 +75,6 @@ async def test_deleting_branch_with_appointments_is_refused(client: AsyncClient)
     assert r.json()["error"]["code"] == "branch_in_use"
 
 
-@pytest.mark.xfail(strict=True, reason="needs appointments.location_id (Task 4)")
 async def test_deactivating_branch_with_future_bookings_is_refused(client: AsyncClient) -> None:
     salon = await make_salon(client)
     branch_id = (await client.get("/api/v1/locations")).json()[0]["id"]

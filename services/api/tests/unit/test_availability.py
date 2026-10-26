@@ -16,6 +16,8 @@ KOLKATA = ZoneInfo("Asia/Kolkata")
 NEW_YORK = ZoneInfo("America/New_York")
 STAFF = uuid.uuid4()
 OTHER = uuid.uuid4()
+BRANCH = uuid.uuid4()
+BRANCH_B = uuid.uuid4()
 LONG_AGO = datetime(2020, 1, 1, tzinfo=UTC)
 
 HAIRCUT = ServiceRules(
@@ -45,7 +47,7 @@ def local(day: date, hh: int, mm: int, tz: ZoneInfo = KOLKATA) -> datetime:
 
 
 MONDAY = date(2030, 1, 7)  # a Monday
-NINE_TO_ONE = WorkingInterval(0, time(9, 0), time(13, 0))
+NINE_TO_ONE = WorkingInterval(0, time(9, 0), time(13, 0), BRANCH)
 
 
 def starts(slots) -> list[datetime]:  # type: ignore[no-untyped-def]
@@ -66,8 +68,8 @@ def test_nothing_offered_on_a_day_without_hours() -> None:
 
 
 def test_gap_between_intervals_is_a_break() -> None:
-    morning = WorkingInterval(0, time(9, 0), time(12, 0))
-    afternoon = WorkingInterval(0, time(13, 0), time(15, 0))
+    morning = WorkingInterval(0, time(9, 0), time(12, 0), BRANCH)
+    afternoon = WorkingInterval(0, time(13, 0), time(15, 0), BRANCH)
     slots = compute_slots(MONDAY, KOLKATA, HAIRCUT, [schedule([morning, afternoon])], LONG_AGO)
     got = starts(slots)
     assert local(MONDAY, 12, 0) not in got and local(MONDAY, 12, 30) not in got
@@ -149,13 +151,31 @@ def test_two_staff_return_separate_slots_for_the_same_time() -> None:
     assert {s.staff_id for s in nine} == {STAFF, OTHER}
 
 
+def test_slots_carry_the_branch_of_their_interval() -> None:
+    slots = compute_slots(MONDAY, KOLKATA, HAIRCUT, [schedule([NINE_TO_ONE])], LONG_AGO)
+    assert slots and {s.location_id for s in slots} == {BRANCH}
+
+
+def test_doctor_at_two_branches_gets_slots_tagged_per_branch() -> None:
+    at_a = WorkingInterval(0, time(9, 0), time(13, 0), BRANCH)
+    at_b = WorkingInterval(0, time(14, 0), time(18, 0), BRANCH_B)
+    slots = compute_slots(MONDAY, KOLKATA, HAIRCUT, [schedule([at_a, at_b])], LONG_AGO)
+    by_start = {s.start: s.location_id for s in slots}
+    assert by_start[local(MONDAY, 9, 0)] == BRANCH
+    assert by_start[local(MONDAY, 12, 30)] == BRANCH
+    assert by_start[local(MONDAY, 14, 0)] == BRANCH_B
+    assert by_start[local(MONDAY, 17, 30)] == BRANCH_B
+    assert local(MONDAY, 13, 0) not in by_start
+    assert len(slots) == 30
+
+
 def test_local_hours_follow_the_organization_timezone() -> None:
     slots = compute_slots(MONDAY, KOLKATA, HAIRCUT, [schedule([NINE_TO_ONE])], LONG_AGO)
     assert slots[0].start == datetime(2030, 1, 7, 3, 30, tzinfo=UTC)  # 09:00 IST = 03:30 UTC
 
 
 def test_daylight_saving_shifts_the_utc_time_of_the_same_local_hour() -> None:
-    interval = WorkingInterval(6, time(9, 0), time(10, 0))  # Sundays
+    interval = WorkingInterval(6, time(9, 0), time(10, 0), BRANCH)  # Sundays
     before = date(2030, 3, 10)  # day before US clocks go forward? DST starts 2030-03-10 (Sunday)
     winter = date(2030, 3, 3)
     summer = date(2030, 3, 17)

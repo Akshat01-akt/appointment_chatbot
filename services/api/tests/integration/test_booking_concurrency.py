@@ -127,9 +127,9 @@ async def test_database_itself_rejects_overlapping_confirmed_appointments(
     insert = text(
         """
         INSERT INTO appointments (id, organization_id, customer_id, staff_id, service_id,
-            start_at, end_at, blocked_start, blocked_end, status)
+            location_id, start_at, end_at, blocked_start, blocked_end, status)
         SELECT gen_random_uuid(), organization_id, customer_id, staff_id, service_id,
-            :s, :e, :s, :e, :status FROM appointments LIMIT 1
+            location_id, :s, :e, :s, :e, :status FROM appointments LIMIT 1
         """
     )
     overlapping = {"s": start + timedelta(minutes=10), "e": start + timedelta(minutes=40)}

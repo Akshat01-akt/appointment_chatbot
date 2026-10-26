@@ -59,7 +59,8 @@ class AvailabilityService:
 
         ids = [s.id for s in eligible]
         window = local_day_bounds(day, self.tz)
-        rules = await self.availability.rules(self.org_id, ids)
+        # Hours at a deactivated branch never produce slots.
+        rules = await self.availability.rules(self.org_id, ids, active_branches_only=True)
         exceptions = await self.availability.exceptions(self.org_id, ids, window.start, window.end)
         busy = await self.appointments.blocked_ranges(
             self.org_id, ids, window.start, window.end, exclude_appointment_id
@@ -69,7 +70,7 @@ class AvailabilityService:
             StaffSchedule(
                 staff_id=s.id,
                 intervals=[
-                    WorkingInterval(r.weekday, r.start_time, r.end_time)
+                    WorkingInterval(r.weekday, r.start_time, r.end_time, r.location_id)
                     for r in rules
                     if r.staff_id == s.id
                 ],
@@ -88,6 +89,40 @@ class AvailabilityService:
             now or datetime.now(UTC),
         )
 
+    async def slots_at(
+        self,
+        service: Service,
+        start: datetime,
+        *,
+        staff_id: uuid.UUID | None = None,
+        enforce_lead_time: bool = True,
+        exclude_appointment_id: uuid.UUID | None = None,
+    ) -> list[Slot]:
+        """One slot per eligible staff member free to start `service` exactly at `start` (with
+        the branch they work at then), least busy that day first."""
+        start = start.astimezone(UTC)
+        day = self.local_date(start)
+        slots = await self.slots(
+            service,
+            day,
+            staff_id=staff_id,
+            enforce_lead_time=enforce_lead_time,
+            exclude_appointment_id=exclude_appointment_id,
+        )
+        # Intervals of one person never overlap, so each has at most one slot at `start`.
+        by_staff: dict[uuid.UUID, Slot] = {}
+        for slot in slots:
+            if slot.start == start:
+                by_staff.setdefault(slot.staff_id, slot)
+        free = list(by_staff.values())
+        if len(free) < 2:
+            return free
+        bounds = local_day_bounds(day, self.tz)
+        load = await self.appointments.day_load(
+            self.org_id, [s.staff_id for s in free], bounds.start, bounds.end
+        )
+        return sorted(free, key=lambda s: (load.get(s.staff_id, 0), str(s.staff_id)))
+
     async def staff_free_at(
         self,
         service: Service,
@@ -98,18 +133,11 @@ class AvailabilityService:
         exclude_appointment_id: uuid.UUID | None = None,
     ) -> list[uuid.UUID]:
         """Eligible staff who can start `service` exactly at `start`, least busy that day first."""
-        start = start.astimezone(UTC)
-        day = self.local_date(start)
-        slots = await self.slots(
+        slots = await self.slots_at(
             service,
-            day,
+            start,
             staff_id=staff_id,
             enforce_lead_time=enforce_lead_time,
             exclude_appointment_id=exclude_appointment_id,
         )
-        free = [s.staff_id for s in slots if s.start == start]
-        if len(free) < 2:
-            return free
-        bounds = local_day_bounds(day, self.tz)
-        load = await self.appointments.day_load(self.org_id, free, bounds.start, bounds.end)
-        return sorted(free, key=lambda sid: (load.get(sid, 0), str(sid)))
+        return [s.staff_id for s in slots]

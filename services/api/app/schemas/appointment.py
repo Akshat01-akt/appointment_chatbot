@@ -40,6 +40,8 @@ class AppointmentOut(BaseModel):
     service_name: str
     staff_id: uuid.UUID
     staff_name: str
+    location_id: uuid.UUID
+    location_name: str
     customer_id: uuid.UUID
     customer_name: str
     customer_email: str | None

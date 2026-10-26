@@ -18,6 +18,7 @@ from app.models.booking import (
 from app.models.scheduling import Service
 from app.models.user import User
 from app.repositories.appointments import AppointmentRepository, CustomerRepository
+from app.repositories.locations import LocationRepository
 from app.repositories.scheduling import ServiceRepository, StaffRepository
 from app.schemas.appointment import (
     AppointmentCreate,
@@ -25,7 +26,7 @@ from app.schemas.appointment import (
     AppointmentReschedule,
     CustomerInput,
 )
-from app.services.availability import blocked_period
+from app.services.availability import Slot, blocked_period
 from app.services.scheduling import AvailabilityService, rules_for
 
 OVERLAP_CONSTRAINT = "ex_appointments_no_overlap"
@@ -45,6 +46,22 @@ def _violates(error: IntegrityError, constraint: str) -> bool:
     return constraint in str(error.orig)
 
 
+async def advisory_lock(db: AsyncSession, org_id: uuid.UUID, kind: str, ident: str) -> None:
+    """Transaction-scoped lock; released on commit or rollback."""
+    digest = hashlib.sha256(f"{org_id}:{kind}:{ident}".encode()).digest()
+    key = int.from_bytes(digest[:8], "big", signed=True)
+    await db.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": key})
+
+
+async def lock_staff(db: AsyncSession, org_id: uuid.UUID, staff_ids: list[uuid.UUID]) -> None:
+    """Hold the booking lock of these people until commit: no booking for them commits meanwhile.
+
+    Always taken in id order, so two lockers cannot deadlock.
+    """
+    for staff_id in sorted(set(staff_ids), key=str):
+        await advisory_lock(db, org_id, "staff", str(staff_id))
+
+
 class AppointmentService:
     def __init__(self, db: AsyncSession, org_id: uuid.UUID, timezone: str) -> None:
         self.db = db
@@ -53,6 +70,7 @@ class AppointmentService:
         self.customers = CustomerRepository(db)
         self.services = ServiceRepository(db)
         self.staff = StaffRepository(db)
+        self.locations = LocationRepository(db)
         self.availability = AvailabilityService(db, org_id, timezone)
 
     # ----------------------------------------------------------------- create
@@ -80,7 +98,7 @@ class AppointmentService:
         enforce = actor == Actor.CUSTOMER
         if data.staff_id is not None:
             await self._eligible_staff(service, data.staff_id)
-        candidates = await self.availability.staff_free_at(
+        candidates = await self.availability.slots_at(
             service, start, staff_id=data.staff_id, enforce_lead_time=enforce
         )
         if not candidates:
@@ -94,12 +112,13 @@ class AppointmentService:
         customer_id, service_id = customer.id, service.id
         rules = rules_for(service, enforce_lead_time=False)
         blocked = blocked_period(start, rules)
-        for staff_id in candidates:
+        for slot in candidates:
             appointment = Appointment(
                 organization_id=self.org_id,
                 customer_id=customer_id,
-                staff_id=staff_id,
+                staff_id=slot.staff_id,
                 service_id=service_id,
+                location_id=slot.location_id,
                 start_at=start,
                 end_at=start + rules.duration,
                 blocked_start=blocked.start,
@@ -143,7 +162,7 @@ class AppointmentService:
         start = data.start_at.astimezone(UTC)
         if data.staff_id is not None:
             await self._eligible_staff(service, data.staff_id)
-        candidates = await self.availability.staff_free_at(
+        candidates = await self.availability.slots_at(
             service,
             start,
             staff_id=data.staff_id,
@@ -160,17 +179,18 @@ class AppointmentService:
             enforce_lead_time=actor == Actor.CUSTOMER,
             exclude_appointment_id=appointment.id,
         )
-        if data.staff_id is None and appointment.staff_id in candidates:
-            candidates.remove(appointment.staff_id)
-            candidates.insert(0, appointment.staff_id)  # keep the same person when possible
+        if data.staff_id is None:
+            # Keep the same person when possible.
+            candidates.sort(key=lambda s: s.staff_id != appointment.staff_id)
 
         rules = rules_for(service, enforce_lead_time=False)
         blocked = blocked_period(start, rules)
         previous = appointment.start_at
-        for staff_id in candidates:
+        for slot in candidates:
             try:
                 async with self.db.begin_nested():
-                    appointment.staff_id = staff_id
+                    appointment.staff_id = slot.staff_id
+                    appointment.location_id = slot.location_id
                     appointment.start_at = start
                     appointment.end_at = start + rules.duration
                     appointment.blocked_start = blocked.start
@@ -220,6 +240,7 @@ class AppointmentService:
         services = {s.id: s for s in await self.services.list_all(self.org_id)}
         staff = {s.id: s for s in await self.staff.list_all(self.org_id)}
         customers = {c.id: c for c in await self.customers.list(self.org_id)}
+        locations = {x.id: x for x in await self.locations.list(self.org_id)}
         return [
             AppointmentOut(
                 id=a.id,
@@ -230,6 +251,8 @@ class AppointmentService:
                 service_name=services[a.service_id].name,
                 staff_id=a.staff_id,
                 staff_name=staff[a.staff_id].name,
+                location_id=a.location_id,
+                location_name=locations[a.location_id].name,
                 customer_id=a.customer_id,
                 customer_name=customers[a.customer_id].name,
                 customer_email=customers[a.customer_id].email,
@@ -285,29 +308,25 @@ class AppointmentService:
         return customer
 
     async def _advisory_lock(self, kind: str, ident: str) -> None:
-        """Transaction-scoped lock; released on commit or rollback."""
-        digest = hashlib.sha256(f"{self.org_id}:{kind}:{ident}".encode()).digest()
-        key = int.from_bytes(digest[:8], "big", signed=True)
-        await self.db.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": key})
+        await advisory_lock(self.db, self.org_id, kind, ident)
 
     async def _lock_and_recheck(
         self,
-        candidates: list[uuid.UUID],
+        candidates: list[Slot],
         service: Service,
         start: datetime,
         staff_id: uuid.UUID | None,
         *,
         enforce_lead_time: bool,
         exclude_appointment_id: uuid.UUID | None = None,
-    ) -> list[uuid.UUID]:
+    ) -> list[Slot]:
         """Lock the candidates (always in id order, so lockers cannot deadlock), then re-check.
 
         Availability read before the lock may be stale; once we hold the locks, no other booking
         for these people can commit until we do. The exclusion constraint remains the backstop.
         """
-        for candidate in sorted(candidates, key=str):
-            await self._advisory_lock("staff", str(candidate))
-        fresh = await self.availability.staff_free_at(
+        await lock_staff(self.db, self.org_id, [c.staff_id for c in candidates])
+        fresh = await self.availability.slots_at(
             service,
             start,
             staff_id=staff_id,
