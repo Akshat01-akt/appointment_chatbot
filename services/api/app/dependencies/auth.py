@@ -15,6 +15,7 @@ from app.models.organization import Organization, OrganizationStatus
 from app.models.user import User, UserStatus
 from app.repositories.organizations import MembershipRepository, OrganizationRepository
 from app.repositories.users import SessionRepository, UserRepository, utcnow
+from app.services.access import AccessScope, build_scope
 
 
 @dataclass(frozen=True)
@@ -30,6 +31,8 @@ class TenantContext:
     user: User
     organization: Organization
     role: Role
+    membership_id: uuid.UUID
+    scope: AccessScope
 
     @property
     def org_id(self) -> uuid.UUID:
@@ -85,7 +88,14 @@ async def get_tenant_context(
     org = await OrganizationRepository(db).get(org.id) or org
     if org.status != OrganizationStatus.ACTIVE:
         raise AppError(403, "organization_suspended", "This organization is suspended.")
-    return TenantContext(user=current.user, organization=org, role=membership.role)
+    scope = await build_scope(db, org.id, membership, membership.role)
+    return TenantContext(
+        user=current.user,
+        organization=org,
+        role=membership.role,
+        membership_id=membership.id,
+        scope=scope,
+    )
 
 
 def require_permission(permission: Permission) -> Callable[..., Awaitable[TenantContext]]:
