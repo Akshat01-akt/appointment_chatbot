@@ -4,11 +4,14 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { FormMessage } from "@/components/auth-shell";
 import { PageHeader } from "@/components/dashboard/page-header";
+import { BookingLink } from "@/components/dashboard/receptionist/booking-link";
 import { ConfigForm } from "@/components/dashboard/receptionist/config-form";
 import { PreviewChat } from "@/components/dashboard/receptionist/preview-chat";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
+import { canWrite } from "@/lib/types";
 import { useMe, useOrganization, useReceptionist } from "@/lib/queries";
+import { Loading } from "@/components/ui/loading";
 
 const statusText = {
   draft: "Draft. Customers cannot chat with it yet.",
@@ -20,14 +23,14 @@ export default function ReceptionistPage() {
   const config = useReceptionist();
   const org = useOrganization();
   const role = useMe().data?.memberships[0]?.role;
-  const canEdit = role === "owner" || role === "admin";
+  const canEdit = canWrite(role, "receptionist");
   const queryClient = useQueryClient();
   const change = useMutation({
     mutationFn: (action: "publish" | "pause") => api(`/receptionist/${action}`, { method: "POST" }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["receptionist"] }),
   });
 
-  if (config.isPending) return <p className="text-slate" role="status">Loading your receptionist…</p>;
+  if (config.isPending) return <Loading className="text-slate">Loading your receptionist…</Loading>;
   if (config.isError) return <FormMessage>{config.error.message}</FormMessage>;
   const c = config.data;
 
@@ -47,6 +50,7 @@ export default function ReceptionistPage() {
           )
         ) : null}
       </div>
+      {org.data ? <BookingLink slug={org.data.slug} live={c.status === "published"} /> : null}
       <div className="grid gap-8 xl:grid-cols-[1fr_1fr]">
         <ConfigForm config={c} canEdit={canEdit} />
         <PreviewChat greeting={c.greeting} name={c.name} />

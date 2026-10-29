@@ -154,6 +154,21 @@ async def test_roles_can_read_but_only_admins_change_services_and_staff(
     staff = await join("staff@example.com", "receptionist")
     manager = await join("mgr@example.com", "branch_admin")
 
+    # New members reach nothing until given a doctor and branch.
+    main = (await owner.get("/api/v1/locations")).json()[0]["id"]
+    ids = {
+        m["email"]: m["user_id"]
+        for m in (await owner.get("/api/v1/organizations/me/members")).json()
+    }
+    grants = {"grant_staff_ids": [salon.staff_id], "location_ids": [main]}
+    base = "/api/v1/organizations/me/members"
+    assert (
+        await owner.put(f"{base}/{ids['staff@example.com']}/access", json=grants)
+    ).status_code == 200
+    assert (
+        await owner.put(f"{base}/{ids['mgr@example.com']}/access", json={"location_ids": [main]})
+    ).status_code == 200
+
     for member in (staff, manager):
         assert (await member.get("/api/v1/services")).status_code == 200
         assert (await member.get("/api/v1/staff")).status_code == 200

@@ -6,11 +6,14 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect } from "react";
 
 import { DashboardNav } from "@/components/dashboard/nav";
+import { Backdrop } from "@/components/ui/backdrop";
+import { ThemeToggle } from "@/components/theme-toggle";
 import { Brand } from "@/components/ui/brand";
 import { Button } from "@/components/ui/button";
 import { ApiError, api, setActiveOrganization } from "@/lib/api";
 import { useMe } from "@/lib/queries";
 import { roleLabels } from "@/lib/types";
+import { Loading } from "@/components/ui/loading";
 
 function VerifyBanner() {
   const resend = useMutation({ mutationFn: () => api("/auth/resend-verification", { method: "POST" }) });
@@ -54,7 +57,7 @@ export function SessionGate({ children }: { children: React.ReactNode }) {
   }, [data]);
 
   if (isPending || unauthorized) {
-    return <p className="p-8 text-slate" role="status">Loading your workspace…</p>;
+    return <Loading className="p-8 text-slate">Loading your workspace…</Loading>;
   }
   if (error) {
     return (
@@ -68,6 +71,7 @@ export function SessionGate({ children }: { children: React.ReactNode }) {
   const membership = data.memberships[0];
   return (
     <>
+      <Backdrop className="backdrop-calm" />
       {data.user.email_verified ? null : <VerifyBanner />}
       <div className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-4 px-4 py-4 lg:flex-row lg:gap-8 lg:px-6">
         <aside className="shrink-0 border-b border-line pb-3 lg:w-52 lg:border-b-0 lg:pb-0">
@@ -82,6 +86,7 @@ export function SessionGate({ children }: { children: React.ReactNode }) {
             </p>
           </div>
           <DashboardNav />
+          <ThemeToggle className="mt-4" />
           <button
             type="button"
             onClick={() => logout.mutate()}
@@ -91,7 +96,7 @@ export function SessionGate({ children }: { children: React.ReactNode }) {
             Log out
           </button>
         </aside>
-        <main className="min-w-0 flex-1 pb-10">
+        <main key={pathname} className="page-in min-w-0 flex-1 pb-10">
           {membership ? (
             children
           ) : (

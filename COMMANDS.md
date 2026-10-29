@@ -67,7 +67,7 @@ export DATABASE_URL=postgresql://receptionist:change-me@localhost:5434/ai_recept
        REDIS_URL=redis://localhost:6381/15 ENVIRONMENT=test EMAIL_BACKEND=memory
 .venv/bin/ruff check . && .venv/bin/ruff format --check .     # lint + format (use `ruff format .` to fix)
 .venv/bin/mypy                                                # strict type check
-.venv/bin/pytest -q -p no:logging                             # all tests (~16 s, 135 tests)
+.venv/bin/pytest -q -p no:logging                             # all tests (~55 s, 269 tests)
 .venv/bin/pytest tests/api/test_chat.py -q -p no:logging      # one file
 .venv/bin/pytest -k booking -q -p no:logging                  # by keyword
 ```
@@ -78,6 +78,19 @@ Security checks (run at every phase gate):
 cd ../../apps/web && npm audit --omit=dev             # JavaScript dependency vulnerabilities
 ```
 Test folders: `tests/unit`, `tests/api`, `tests/integration` (needs Postgres/Redis/Mailpit), `tests/security`.
+
+## Real email with Resend
+Locally all mail goes to Mailpit (http://localhost:8025). To send real mail, put these in the gitignored root `.env`, then `docker compose up -d --build api worker`:
+```bash
+SMTP_HOST=smtp.resend.com
+SMTP_PORT=587
+SMTP_SECURITY=starttls            # or ssl with port 465
+SMTP_USERNAME=resend
+SMTP_PASSWORD=re_xxxxxxxx         # the Resend API key
+EMAIL_FROM="Bright Smile <no-reply@mail.yourdomain.com>"   # a domain you verified in Resend
+WEB_BASE_URL=https://app.yourdomain.com                    # links in emails
+```
+Verify the sending domain in Resend first (add the SPF and DKIM records it shows). A login without `SMTP_SECURITY=starttls|ssl` is refused at startup. Remove the lines to go back to Mailpit.
 
 ## Frontend (Next.js) — `apps/web`
 ```bash
@@ -92,10 +105,60 @@ Run the web app on port **3000**: the API's CSRF check allows only `WEB_BASE_URL
 
 ## AI receptionist
 - Default `LLM_PROVIDER=mock`: answers only from the knowledge base, **cannot book**.
-- Full assistant: set `LLM_PROVIDER=anthropic` and `ANTHROPIC_API_KEY=...` in `services/api/.env`
-  (or in the `api` service environment in `docker-compose.yml`), then `docker compose up -d --build api`.
+- Full assistant: in the **root `.env`** set either `LLM_PROVIDER=anthropic` + `ANTHROPIC_API_KEY=sk-ant-...`
+  or `LLM_PROVIDER=openai` + `OPENAI_API_KEY=sk-...` (optional `OPENAI_MODEL`, default `gpt-4.1`).
+  Compose passes them to `api` and `worker`; `services/api/.env` is only read when running the API
+  outside Docker. Then `docker compose up -d --build api worker`.
 - Try it: sign in, open **Receptionist** → *Try* chat. Publish it, then chat publicly with
   `POST /api/v1/public/<org-slug>/chat`.
+
+## Demo dental clinic (4 doctors, hours, week offs, FAQs)
+With the stack running and migrated, create the clinic in the dev database:
+```bash
+cd services/api && .venv/bin/python scripts/seed_dental_clinic.py     # prints the login
+```
+Sign in at http://localhost:3000/login as `owner@smile-dental.example`. The public chat is
+`POST /api/v1/public/smile-dental-clinic/chat`. Run it once per database; it fails if the owner
+already exists (use `--email other@example.com` for a second clinic). Patient scenarios:
+`.venv/bin/pytest tests/api/test_dental_clinic_scenarios.py -q -p no:logging`.
+
+## Patient portal (the shareable booking link)
+After seeding the demo clinic, patients use `http://localhost:3000/book/smile-dental-clinic`
+(also `/appointments` and `/contact` under it). The clinic's receptionist must be **published**.
+- Sign-in codes and booking emails go to Mailpit (http://localhost:8025) locally; the 6-digit code is in the email.
+- Rules to remember: one confirmed visit per patient per day; changes close 24 h before a visit;
+  5 wrong codes lock a code; one new code per email per minute.
+- Staff see patients who ask for a person under Dashboard → Conversations (red count in the menu);
+  the team (owner, clinic admin, receptionist) is also emailed.
+- Settings (env, defaults in `app/core/config.py`): `PATIENT_OTP_TTL_MINUTES=10`, `PATIENT_OTP_MAX_ATTEMPTS=5`,
+  `PATIENT_OTP_RESEND_SECONDS=60`, `PATIENT_SESSION_DAYS=30`, `PATIENT_BOOKING_PER_MINUTE=20`, `CALLBACK_PER_MINUTE=5`.
+- After pulling new code: `docker compose up -d --build api worker && docker compose exec api alembic upgrade head`
+  (migration 0010), and rebuild the web app (`npm run build`, then restart `next start -p 3000`).
+- Colour theme: Light / Dark / System switch is in the page header (portal, marketing, login) and the dashboard sidebar.
+
+## Test organization with every role (owner, receptionist, doctor, patients)
+```bash
+cd services/api && .venv/bin/python scripts/seed_test_organization.py     # prints every login and link
+```
+Creates **Bright Smile Dental** (once per database; change `--name`/`--domain` for another): four doctors with
+different hours and days off, 5 services, 8 FAQs, contact details, and three staff logins that all use the
+test password: `owner@`, `reception@` (sees all doctors) and `dr.rao@` (linked to Dr Rao, sees only their own
+visits) `bright-smile.example`. Patients open `http://localhost:3000/book/bright-smile-dental`.
+`npx playwright test e2e/complete-flow.spec.ts` (add `E2E_LIVE_CHAT=1` for the hand-off) runs the whole journey on it.
+
+## Browser tests (Playwright) — `apps/web/e2e`
+They drive the real stack, so start it first: Docker stack (`docker compose up -d`, migrated), the web app on
+:3000 (`npm run build` then `API_URL=http://localhost:8000 npx next start -p 3000`), and Mailpit on :8025.
+```bash
+cd apps/web
+npm run e2e                          # 16 tests, ~50 s, uses the installed Google Chrome
+E2E_LIVE_CHAT=1 npm run e2e          # also the hand-off checks (need LLM_PROVIDER=openai or anthropic; 1 test is skipped without it)
+npx playwright show-report           # open the last HTML report; failures keep a trace and screenshot
+```
+- Tests create their own clinic through the API (one shared clinic per run) and unique patient emails.
+- Registration is limited to 10 a minute and sign-in codes to 10 a minute per address: wait a minute between
+  full runs, or a test fails with "Too many requests".
+- Override `E2E_BASE_URL` / `E2E_MAILPIT_URL` to point at another stack.
 
 ## Everything at once (typical dev loop)
 ```bash

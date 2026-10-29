@@ -12,6 +12,7 @@ import { Field } from "@/components/ui/field";
 import { api } from "@/lib/api";
 import { applyApiError } from "@/lib/form-errors";
 import { useLocations } from "@/lib/queries";
+import { Loading } from "@/components/ui/loading";
 
 const schema = z.object({
   name: z.string().min(1, "Enter a name for this location."),
@@ -50,7 +51,7 @@ export function LocationsSection({ canEdit, defaultTimezone }: { canEdit: boolea
   return (
     <div className="grid gap-6">
       {locations.isPending ? (
-        <p className="text-slate" role="status">Loading locations…</p>
+        <Loading className="text-slate">Loading locations…</Loading>
       ) : locations.isError ? (
         <FormMessage>{locations.error.message}</FormMessage>
       ) : locations.data.length === 0 ? (

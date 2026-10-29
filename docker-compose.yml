@@ -33,12 +33,20 @@ services:
     build: ./services/api
     environment: &api-env
       ENVIRONMENT: local
-      DATABASE_URL: postgresql://receptionist:${POSTGRES_PASSWORD:-change-me}@db:5432/ai_receptionist
+      DATABASE_URL: postgresql://receptionist:${POSTGRES_PASSWORD:-change-me@123}@db:5432/ai_receptionist
       REDIS_URL: redis://redis:6379/0
-      SMTP_HOST: mailpit
-      SMTP_PORT: "1025"
-      WEB_BASE_URL: http://localhost:3000
+      SMTP_HOST: ${SMTP_HOST:-mailpit}
+      SMTP_PORT: ${SMTP_PORT:-1025}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_SECURITY: ${SMTP_SECURITY:-none}
+      EMAIL_FROM: ${EMAIL_FROM:-no-reply@ai-receptionist.local}.
+      WEB_BASE_URL: ${WEB_BASE_URL:-http://localhost:3000}
       CORS_ORIGINS: '["http://localhost:3000"]'
+      LLM_PROVIDER: ${LLM_PROVIDER:-mock}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-4.1}
     ports:
       - "127.0.0.1:${API_PORT:-8000}:8000"
     depends_on:

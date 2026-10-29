@@ -53,7 +53,11 @@ async def list_locations(
     ctx: TenantContext = Depends(require_permission(Permission.LOCATIONS_READ)),
     db: AsyncSession = Depends(get_session),
 ) -> list[LocationOut]:
-    return [LocationOut.model_validate(x) for x in await LocationRepository(db).list(ctx.org_id)]
+    return [
+        LocationOut.model_validate(x)
+        for x in await LocationRepository(db).list(ctx.org_id)
+        if ctx.scope.allows_location(x.id)
+    ]
 
 
 @router.post("", status_code=status.HTTP_201_CREATED)
@@ -76,7 +80,7 @@ async def get_location(
     db: AsyncSession = Depends(get_session),
 ) -> LocationOut:
     location = await LocationRepository(db).get(ctx.org_id, location_id)
-    if location is None:
+    if location is None or not ctx.scope.allows_location(location_id):
         raise _not_found()  # same response for "missing" and "someone else's"
     return LocationOut.model_validate(location)
 

@@ -1,9 +1,11 @@
 import anthropic
+import openai
 
 from app.ai.providers.anthropic_llm import AnthropicLLM
 from app.ai.providers.base import EmbeddingProvider, LLMProvider
 from app.ai.providers.embeddings import HashingEmbeddings
 from app.ai.providers.mock import KnowledgeOnlyLLM
+from app.ai.providers.openai_llm import OpenAILLM
 from app.core.config import get_settings
 
 # Tests install a scripted provider here instead of going through settings.
@@ -37,6 +39,16 @@ def get_llm_provider() -> LLMProvider:
                 model=settings.llm_model,
                 effort=settings.llm_effort,
                 refusal_fallback=settings.llm_refusal_fallback,
+            )
+        elif settings.llm_provider == "openai":
+            if settings.openai_api_key is None or not settings.openai_api_key.get_secret_value():
+                raise RuntimeError("LLM_PROVIDER=openai requires OPENAI_API_KEY")
+            _llm = OpenAILLM(
+                openai.AsyncOpenAI(
+                    api_key=settings.openai_api_key.get_secret_value(),
+                    timeout=settings.llm_timeout_seconds,
+                ),
+                model=settings.openai_model,
             )
         else:
             _llm = KnowledgeOnlyLLM()

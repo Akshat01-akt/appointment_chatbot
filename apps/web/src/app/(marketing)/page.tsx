@@ -19,26 +19,26 @@ export default function HomePage() {
   return (
     <>
       <section className="mx-auto max-w-6xl px-4 pb-16 pt-14 sm:px-6 sm:pt-20">
-        <h1 className="max-w-3xl font-display text-4xl font-bold leading-[1.05] tracking-tight sm:text-6xl">
+        <h1 style={{ "--d": 0 } as React.CSSProperties} className="rise max-w-3xl font-display text-4xl font-bold leading-[1.05] tracking-tight sm:text-6xl">
           Your front desk, answering every message.
         </h1>
-        <p className="mt-5 max-w-xl text-lg text-slate">
+        <p style={{ "--d": 2 } as React.CSSProperties} className="rise mt-5 max-w-xl text-lg text-slate">
           Customers ask about your services and book real appointment slots on your website, at any
           hour. You keep the calendar, the rules and the final say.
         </p>
-        <div className="mt-7 flex flex-wrap gap-3">
+        <div style={{ "--d": 4 } as React.CSSProperties} className="rise mt-7 flex flex-wrap gap-3">
           <LinkButton href="/register">Start free</LinkButton>
           <LinkButton href="/dashboard" variant="secondary">
             Look around the dashboard
           </LinkButton>
         </div>
-        <div className="mt-12">
+        <div style={{ "--d": 6 } as React.CSSProperties} className="rise mt-12">
           <HeroDemo />
         </div>
       </section>
 
       <section className="border-t border-line">
-        <div className="mx-auto grid max-w-6xl gap-10 px-4 py-16 sm:px-6 md:grid-cols-[1fr_1.4fr]">
+        <div className="reveal mx-auto grid max-w-6xl gap-10 px-4 py-16 sm:px-6 md:grid-cols-[1fr_1.4fr]">
           <h2 className="font-display text-3xl font-bold tracking-tight">
             What the receptionist handles
           </h2>
@@ -53,14 +53,14 @@ export default function HomePage() {
         </div>
       </section>
 
-      <section className="border-t border-line bg-surface">
+      <section className="border-t border-line bg-surface/70 backdrop-blur-sm">
         <div className="mx-auto max-w-6xl px-4 py-16 sm:px-6">
           <h2 className="max-w-xl font-display text-3xl font-bold tracking-tight">
             Set up in an afternoon
           </h2>
-          <ol className="mt-8 grid gap-6 md:grid-cols-3">
+          <ol className="reveal mt-8 grid gap-6 md:grid-cols-3">
             {setup.map(([title, text], i) => (
-              <li key={title} className="flex gap-4">
+              <li key={title} className="lift flex gap-4 rounded-xl border border-line bg-surface/80 p-4">
                 <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full border border-line text-sm font-semibold">
                   {i + 1}
                 </span>
@@ -75,7 +75,7 @@ export default function HomePage() {
       </section>
 
       <section className="border-t border-line">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-6 px-4 py-14 sm:px-6">
+        <div className="reveal mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-6 px-4 py-14 sm:px-6">
           <h2 className="max-w-lg font-display text-3xl font-bold tracking-tight">
             Stop losing bookings to unanswered messages.
           </h2>

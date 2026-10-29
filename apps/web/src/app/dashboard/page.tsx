@@ -7,6 +7,7 @@ import { FormMessage } from "@/components/auth-shell";
 import { PageHeader } from "@/components/dashboard/page-header";
 import { useAppointments, useOrganization, useServices, useStaff } from "@/lib/queries";
 import { addDays, formatDateTime, weekStart, zonedParts, zonedToUtc } from "@/lib/time";
+import { Loading } from "@/components/ui/loading";
 
 export default function OverviewPage() {
   const [loadedAt] = useState(() => new Date()); // fixed per visit, keeps rendering pure
@@ -23,7 +24,7 @@ export default function OverviewPage() {
   const appointments = useAppointments(from, to);
 
   if (org.isPending || appointments.isPending || services.isPending || staff.isPending) {
-    return <p className="text-slate" role="status">Loading your overview…</p>;
+    return <Loading className="text-slate">Loading your overview…</Loading>;
   }
   if (appointments.isError) return <FormMessage>{appointments.error.message}</FormMessage>;
 
@@ -49,8 +50,8 @@ export default function OverviewPage() {
     <>
       <PageHeader title="Overview" description="What's booked and who's working." />
       <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-line bg-line lg:grid-cols-4">
-        {stats.map((s) => (
-          <div key={s.label} className="bg-surface p-4">
+        {stats.map((s, i) => (
+          <div key={s.label} style={{ "--d": i } as React.CSSProperties} className="rise bg-surface p-4">
             <dt className="text-sm text-slate">{s.label}</dt>
             <dd className="mt-1 font-display text-3xl font-bold">{s.value}</dd>
             <dd className="mt-1 text-sm text-slate">{s.note}</dd>
@@ -69,8 +70,8 @@ export default function OverviewPage() {
           </p>
         ) : (
           <ul className="divide-y divide-line rounded-lg border border-line bg-surface">
-            {upcoming.map((a) => (
-              <li key={a.id} className="flex flex-wrap items-center justify-between gap-2 p-4">
+            {upcoming.map((a, i) => (
+              <li key={a.id} style={{ "--d": i + 4 } as React.CSSProperties} className="rise row-hover flex flex-wrap items-center justify-between gap-2 p-4">
                 <div>
                   <p className="font-semibold">{a.customer_name}</p>
                   <p className="text-sm text-slate">{a.service_name} with {a.staff_name}</p>

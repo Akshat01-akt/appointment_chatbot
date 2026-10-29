@@ -1,6 +1,6 @@
 # Development Plan & Progress Tracker
 
-_Last updated: 2026-10-24_ (Phase 1 backend foundation complete; CI unrun)
+_Last updated: 2026-10-28_ (clinic roles and branches built on branch `clinic-roles-access`, backend tests pass; web, browser and security checks for it still to do; CI unrun)
 
 ## Current state
 - The default **Flutter scaffold** lives in `apps/mobile`, separate from the website in `apps/web`. It is untouched; the mobile application will be developed later.
@@ -61,6 +61,14 @@ A module is `[x]` only when its tests have actually been run and passed. Otherwi
 | Knowledge base | 5 | Done | 12 tests incl. cross-tenant retrieval; browser | 2026-10-24 | txt/md only; indexed inline, not by worker |
 | AI tools & orchestration | 5 | Done (scripted LLM) | ~19 chat tests + isolation tests, 12 clean repeat runs | 2026-10-24 | Behaviour with a real model unverified |
 | Conversations & handoff | 5 | Done (staff side + public API) | chat, inbox, handoff tests; browser | 2026-10-24 | Widget UI is Phase 6; staff see new messages by polling |
+| Clinic roles | 2 | Done (backend, tests only) | 181 passed (full suite), ruff, mypy clean, alembic check | 2026-10-27 | Migration 0006 replaces the old roles. No browser check, no security review of the new RBAC, web UI not updated/verified, downgrade not tested |
+| Branches | 3 | Done (backend, tests only) | same run | 2026-10-27 | Migration 0007: location contact/active fields, staff and membership branch assignment. Same unverified items as above |
+| Doctor link, receptionist grants, access scope | 2/3 | Done (backend, tests only) | same run | 2026-10-27 | Migration 0008: doctor login link, receptionist grants, access scope in tenant context |
+| Roles & branches: access scope, member access API and Settings screen | 2/3 | Done (browser: owner, receptionist grant) | 194 backend passed (13 new); web lint, tsc; browser | 2026-10-28 | Scope enforced on staff, hours, time off, appointments, availability and locations; endpoints `PUT /organizations/me/members/{id}/role` and `/access`; invites limited to roles the inviter may assign. Limits below |
+| Branch-aware availability & appointments | 3 | Done (backend, tests only) | same run | 2026-10-27 | Migration 0009. Concurrency tests were not repeated on this branch |
+| Patient portal: sign-in, public booking API, one visit per day, emails, call-back, hand-off alerts | 6 | Done (backend + browser) | 263 backend passed (50 new); browser run with real OpenAI; security review done | 2026-10-29 | Migration 0010. Email code sign-in only (SMS needs a provider). Alerts: one email per conversation to owner/admin/receptionist. Limits below |
+| Patient portal web (`/book/<slug>`), Ask Maya panel, theme switch | 6 | Done (browser, automated) | web lint, tsc, build; 16 Playwright tests (`npm run e2e`), complete flow on `scripts/seed_test_organization.py` | 2026-10-29 | Chrome only; embeddable widget for the clinic's own website not built (the shared link is the entry point) |
+| Voice calls (clinics, India) | 5B | Not started | — | — | Moved up 2026-10-28, before the widget. Text booking tools are reused |
 | Widget & public booking | 6 | Not started | — | — | |
 | Notifications | 6 | Not started | — | — | |
 | API keys & webhooks | 7 | Not started | — | — | |
@@ -103,8 +111,8 @@ Milestone: bookings work without AI. **Backend done and tested; dashboard wired.
 - [x] Policy: lead time, booking horizon, cancellation/reschedule window (enforced for customers, bypassed for staff)
 - [ ] Pending/held bookings with expiry
 - [ ] Per-customer booking limits
-- [ ] Location-specific schedules; staff-to-location assignment
-- [ ] Link a staff login to a staff profile (staff role currently sees all appointments, read-only)
+- [~] Location-specific schedules; staff-to-location assignment — branch assignment and branch-aware availability built (0007, 0009), backend tests pass; not yet verified in a browser
+- [~] Link a staff login to a staff profile — doctor login link built (0008), backend tests pass; not yet verified in a browser
 - [ ] Customer-facing (public) booking endpoints; the customer-actor rules are service-level only and tested there
 - [ ] Audit log entries (status history exists for appointments)
 - [ ] Customer de-duplication race (two simultaneous bookings with a new email can create two customer rows)
@@ -137,6 +145,18 @@ Milestone: AI completes a real booking. **Built and tested against a scripted LL
 - [ ] Per-tenant AI usage metering and quotas (Phase 8)
 - [ ] Audit log entries for AI actions (tool trace is stored on each assistant message)
 
+### Phase 5B — Voice calls for clinics (India)
+Moved up from Phase 9 on 2026-10-28. Patients phone a clinic number and the assistant answers, using the same booking tools, branch and doctor rules as text chat. Starts on a mock voice adapter; a live telephony provider is "done" only when its real adapter is implemented and tested.
+- [ ] Decide providers (behind adapters): India telephony (phone numbers and call routing), speech-to-text, text-to-speech, languages (English, Hindi, others per clinic)
+- [ ] Voice adapter interface and mock; per-clinic phone number mapped to organization and branch
+- [ ] Call session handling: inbound webhook, live audio stream, turn-taking and barge-in, call timeout, dropped-call recovery
+- [ ] Same tool layer as chat (availability, book, reschedule, cancel), with spoken confirmation of doctor, branch, date and time
+- [ ] Spoken consent notice at call start; recording off unless the clinic enables it; transcripts stored like chat messages
+- [ ] Human handoff: transfer to the front desk, and a fixed emergency script that does not try to triage
+- [ ] Confirmation by SMS or email after a phone booking
+- [ ] Call log in the dashboard (caller, duration, outcome, transcript); per-clinic usage metering
+- [ ] Phase gate: abuse tests (call flooding, prompt injection by voice, caller-ID spoofing, cross-clinic access), tests with recorded audio, test call from a real phone
+
 ### Phase 6 — Customer access
 - [ ] Embeddable widget (`packages/widget`) using public widget id only
 - [ ] Public booking page `/book/[slug]`
@@ -154,7 +174,7 @@ Milestone: AI completes a real booking. **Built and tested against a scripted LL
 - [ ] Platform super-admin console
 
 ### Phase 9 — Optional channels
-- [ ] SMS / WhatsApp / voice adapters (after text workflow is stable)
+- [ ] SMS / WhatsApp adapters (after text workflow is stable); voice moved to Phase 5B
 
 ### Phase 10 — Hardening & release
 - [ ] Security review, load testing, E2E (Playwright)
@@ -200,7 +220,7 @@ Progress: **15 / 46** (backend only for the three auth items; web screens not ye
 - [~] Public chat API with history done; embeddable widget is Phase 6
 - [ ] Customer details and consent
 - [x] Human handoff
-- [ ] Email/SMS/WhatsApp/voice (optional)
+- [ ] Email/SMS/WhatsApp (optional); voice calls tracked in Phase 5B
 - [~] Transcripts and failure handling done; delivery status n/a until messaging channels
 
 **7. Notifications**
@@ -247,7 +267,15 @@ Progress: **15 / 46** (backend only for the three auth items; web screens not ye
 ## Change log
 | Date | Change |
 |---|---|
+| 2026-10-28 | Voice calls for clinics in India moved up from Phase 9 to a new Phase 5B (before the widget). Plan only, no code. Provider, language and legal questions are open. |
 | 2026-10-24 | Initial docs created; no implementation started. |
+| 2026-10-27 | Dashboard motion pass: calm backdrop, route transition, nav indicator, loading spinner, staggered overview, focus and row-hover states (reduced-motion respected). Build, lint, tsc pass; browser-checked at desktop and phone widths. |
+| 2026-10-27 | Website restyle: light mint theme, dark ink buttons (`--btn` tokens), animated `Backdrop` on marketing and auth pages, hero entrance and scroll reveal, button/card hover motion, reduced-motion respected. Dashboard picks up the new colours. Build, lint, tsc pass; browser-checked landing, login and all dashboard pages. |
+| 2026-10-29 | Patient portal built: shareable `/book/<clinic-slug>` with a doctor-aware booking flow, email one-time-code sign-in, My appointments (move/cancel), Contact page with call-back form, Ask Maya (FAQs + chat + hand-off to the staff inbox), light/dark/system theme across the app, and an inbox badge. Rules added: one visit per patient per day (portal and Maya; staff exempt); confirmation emails on book/move/cancel; one alert email per hand-off. 264 backend tests and 15 browser tests; phase security review logged (one CSRF finding fixed). Known limits: email sign-in only (no SMS/phone verification); the OTP and session cookie are per clinic and per browser; no embeddable widget or clinic-site script yet; booking page needs the receptionist to be published; the dev clinic has no phone/address saved so the Contact card is empty; the web `me` check logs a harmless 401 in the console when signed out. |
+| 2026-10-29 | Demo dental clinic (4 doctors, different hours/week offs, FAQs) and `scripts/seed_dental_clinic.py`; 14 patient-scenario tests. Fixed a chat bug found live: the model lost real service/staff/confirmation ids between turns, so bookings never completed; the prompt now carries a directory of real ids and any pending confirmation. 213 backend tests. Not done yet: customer-facing login/dashboard, browser test of the booking calendar. |
+| 2026-10-29 | OpenAI added as an LLM provider (`LLM_PROVIDER=openai`, `OPENAI_API_KEY`, `OPENAI_MODEL`, default `gpt-4.1`) beside Anthropic. 199 backend tests (5 new). Known limits: embeddings are still the local hashing provider; only one tool-call round trip was run live, not a full booking conversation; token usage is recorded but not priced. |
+| 2026-10-28 | Roles and branches finished: web uses the five clinic roles; access scope enforced in the API; member role/access endpoints and Team > Manage access screen; branch admins can no longer invite or promote above doctor/receptionist. 194 backend tests (13 new). Known limits: customers, conversations and knowledge are still clinic-wide; no audit log of access changes; only the owner and a receptionist were exercised in the browser. |
+| 2026-10-27 | Clinic roles (0006), branches (0007), doctor link/receptionist grants/access scope (0008) and branch-aware availability/appointments (0009) built on `clinic-roles-access`. Backend: 181 tests, ruff, mypy, alembic check all pass. Web, browser and security gate for these not yet done. |
 | 2026-10-24 | First phase security gate (phases 1,2,3,5): 8 findings fixed (NUL-byte 500, body size, account lock, header injection, security headers, open redirect, exposed ports, chat booking spam); 146 backend tests. |
 | 2026-10-24 | Phase 5 built: AI provider layer, knowledge base, receptionist config, tools + orchestrator, public chat + staff inbox, and Studio/Knowledge/Conversations screens. Fixes: dev LLM leaked prompt text; per-conversation lock added. 135 backend tests. |
 | 2026-10-24 | Phase 3 backend (services, staff, availability, appointments) built; fixed a Postgres deadlock under concurrent booking with ordered advisory locks. Dashboard Services/Staff/Calendar/Overview wired. |

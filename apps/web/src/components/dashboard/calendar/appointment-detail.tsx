@@ -52,7 +52,7 @@ export function AppointmentDetail({
   });
 
   return (
-    <section aria-label="Appointment details" className="grid gap-3 rounded-lg border border-line bg-surface p-4">
+    <section aria-label="Appointment details" className="pop grid gap-3 rounded-lg border border-line bg-surface p-4">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <h2 className="font-display text-lg font-bold">{appointment.customer_name}</h2>

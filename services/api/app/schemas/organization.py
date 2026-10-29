@@ -29,6 +29,21 @@ class MemberOut(BaseModel):
     email: str
     full_name: str
     role: Role
+    staff_id: uuid.UUID | None = None  # the doctor profile this login is
+    grant_staff_ids: list[uuid.UUID] = []  # other doctors' calendars they may work on
+    location_ids: list[uuid.UUID] = []  # the branches they may work in
+
+
+class RoleChange(BaseModel):
+    role: Role
+
+
+class AccessUpdate(BaseModel):
+    """Fields left out stay as they are; `staff_id: null` unlinks the doctor profile."""
+
+    staff_id: uuid.UUID | None = None
+    grant_staff_ids: list[uuid.UUID] | None = None
+    location_ids: list[uuid.UUID] | None = None
 
 
 class InvitationCreate(BaseModel):

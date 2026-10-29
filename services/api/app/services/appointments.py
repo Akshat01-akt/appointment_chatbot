@@ -1,10 +1,10 @@
 import hashlib
 import json
 import uuid
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from enum import StrEnum
 
-from sqlalchemy import text
+from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -26,7 +26,9 @@ from app.schemas.appointment import (
     AppointmentReschedule,
     CustomerInput,
 )
+from app.services.access import AccessScope
 from app.services.availability import Slot, blocked_period
+from app.services.notifications import notify_appointment
 from app.services.scheduling import AvailabilityService, rules_for
 
 OVERLAP_CONSTRAINT = "ex_appointments_no_overlap"
@@ -40,6 +42,13 @@ class Actor(StrEnum):
 
 def _slot_unavailable() -> AppError:
     return AppError(409, "slot_unavailable", "That time is no longer available. Pick another slot.")
+
+
+def _within(candidates: list[Slot], scope: AccessScope | None) -> list[Slot]:
+    """Only the slots a member with this access scope may book."""
+    if scope is None:
+        return candidates
+    return [c for c in candidates if scope.allows_appointment(c.staff_id, c.location_id)]
 
 
 def _violates(error: IntegrityError, constraint: str) -> bool:
@@ -82,6 +91,7 @@ class AppointmentService:
         user: User | None = None,
         idempotency_key: str | None = None,
         conversation_id: uuid.UUID | None = None,
+        scope: AccessScope | None = None,
     ) -> Appointment:
         fingerprint = hashlib.sha256(
             json.dumps(data.model_dump(mode="json"), sort_keys=True).encode()
@@ -96,16 +106,27 @@ class AppointmentService:
         service = await self._active_service(data.service_id)
         start = data.start_at.astimezone(UTC)
         enforce = actor == Actor.CUSTOMER
+        if enforce and data.customer.email:
+            email = data.customer.email.lower()
+            # Serialise one patient's bookings so two tabs cannot both pass the check.
+            await self._advisory_lock("patient_day", f"{email}:{self._local_day(start)}")
+            await self.ensure_one_per_day(email, start)
         if data.staff_id is not None:
             await self._eligible_staff(service, data.staff_id)
         candidates = await self.availability.slots_at(
             service, start, staff_id=data.staff_id, enforce_lead_time=enforce
         )
+        candidates = _within(candidates, scope)
         if not candidates:
             raise _slot_unavailable()
-        candidates = await self._lock_and_recheck(
-            candidates, service, start, data.staff_id, enforce_lead_time=enforce
+        candidates = _within(
+            await self._lock_and_recheck(
+                candidates, service, start, data.staff_id, enforce_lead_time=enforce
+            ),
+            scope,
         )
+        if not candidates:
+            raise _slot_unavailable()
 
         customer = await self._customer(data.customer)
         # A rolled-back savepoint expires loaded objects, so keep plain values for the retry loop.
@@ -143,6 +164,7 @@ class AppointmentService:
                 raise
             await self._history(appointment, None, user, "booked")
             await self.db.commit()
+            await notify_appointment(self.db, appointment, "booked")
             return appointment
         raise _slot_unavailable()
 
@@ -154,12 +176,19 @@ class AppointmentService:
         *,
         actor: Actor,
         user: User | None = None,
+        scope: AccessScope | None = None,
     ) -> Appointment:
-        appointment = await self._confirmed(appointment_id)
+        appointment = await self._confirmed(appointment_id, scope)
         service = await self._service(appointment.service_id)
         self._check_notice(appointment, service, actor, "reschedule")
 
         start = data.start_at.astimezone(UTC)
+        if actor == Actor.CUSTOMER:
+            owner = await self.db.get(Customer, appointment.customer_id)
+            if owner is not None and owner.email:
+                email = owner.email.lower()
+                await self._advisory_lock("patient_day", f"{email}:{self._local_day(start)}")
+                await self.ensure_one_per_day(email, start, ignore=appointment.id)
         if data.staff_id is not None:
             await self._eligible_staff(service, data.staff_id)
         candidates = await self.availability.slots_at(
@@ -169,16 +198,22 @@ class AppointmentService:
             enforce_lead_time=actor == Actor.CUSTOMER,
             exclude_appointment_id=appointment.id,
         )
+        candidates = _within(candidates, scope)
         if not candidates:
             raise _slot_unavailable()
-        candidates = await self._lock_and_recheck(
-            candidates,
-            service,
-            start,
-            data.staff_id,
-            enforce_lead_time=actor == Actor.CUSTOMER,
-            exclude_appointment_id=appointment.id,
+        candidates = _within(
+            await self._lock_and_recheck(
+                candidates,
+                service,
+                start,
+                data.staff_id,
+                enforce_lead_time=actor == Actor.CUSTOMER,
+                exclude_appointment_id=appointment.id,
+            ),
+            scope,
         )
+        if not candidates:
+            raise _slot_unavailable()
         if data.staff_id is None:
             # Keep the same person when possible.
             candidates.sort(key=lambda s: s.staff_id != appointment.staff_id)
@@ -208,9 +243,40 @@ class AppointmentService:
                 f"rescheduled from {previous.isoformat()}",
             )
             await self.db.commit()
+            await notify_appointment(self.db, appointment, "rescheduled")
             return appointment
         await self.db.rollback()
         raise _slot_unavailable()
+
+    def _local_day(self, moment: datetime) -> date:
+        return self.availability.local_date(moment)
+
+    async def ensure_one_per_day(
+        self, email: str, start: datetime, *, ignore: uuid.UUID | None = None
+    ) -> None:
+        """A patient may hold one confirmed visit per clinic-local day. Staff are not limited."""
+        customer = await self.customers.get_by_email(self.org_id, email.lower())
+        if customer is None:
+            return
+        tz = self.availability.tz
+        day = self._local_day(start)
+        first = datetime.combine(day, time.min, tzinfo=tz).astimezone(UTC)
+        last = datetime.combine(day + timedelta(days=1), time.min, tzinfo=tz).astimezone(UTC)
+        query = select(Appointment.id).where(
+            Appointment.organization_id == self.org_id,
+            Appointment.customer_id == customer.id,
+            Appointment.status == AppointmentStatus.CONFIRMED,
+            Appointment.start_at >= first,
+            Appointment.start_at < last,
+        )
+        if ignore is not None:
+            query = query.where(Appointment.id != ignore)
+        if (await self.db.execute(query.limit(1))).first() is not None:
+            raise AppError(
+                409,
+                "one_per_day",
+                "You already have an appointment that day. Pick another day or change that one.",
+            )
 
     def ensure_customer_may_change(
         self, appointment: Appointment, service: Service, verb: str
@@ -226,13 +292,15 @@ class AppointmentService:
         *,
         actor: Actor,
         user: User | None = None,
+        scope: AccessScope | None = None,
     ) -> Appointment:
-        appointment = await self._confirmed(appointment_id)
+        appointment = await self._confirmed(appointment_id, scope)
         service = await self._service(appointment.service_id)
         self._check_notice(appointment, service, actor, "cancel")
         appointment.status = AppointmentStatus.CANCELLED
         await self._history(appointment, AppointmentStatus.CONFIRMED, user, reason or "cancelled")
         await self.db.commit()
+        await notify_appointment(self.db, appointment, "cancelled")
         return appointment
 
     # ------------------------------------------------------------------ views
@@ -337,9 +405,14 @@ class AppointmentService:
             raise _slot_unavailable()
         return fresh
 
-    async def _confirmed(self, appointment_id: uuid.UUID) -> Appointment:
+    async def _confirmed(
+        self, appointment_id: uuid.UUID, scope: AccessScope | None = None
+    ) -> Appointment:
         appointment = await self.appointments.get(self.org_id, appointment_id, for_update=True)
-        if appointment is None:
+        if appointment is None or (
+            scope is not None
+            and not scope.allows_appointment(appointment.staff_id, appointment.location_id)
+        ):
             raise AppError(404, "not_found", "Appointment not found.")
         if appointment.status != AppointmentStatus.CONFIRMED:
             raise AppError(409, "invalid_state", f"This appointment is {appointment.status.value}.")

@@ -6,7 +6,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import AppError
-from app.core.permissions import Permission
+from app.core.permissions import Permission, has_permission
 from app.db.session import get_session
 from app.dependencies.auth import TenantContext, require_permission
 from app.models.scheduling import AvailabilityException, Staff, StaffAvailability
@@ -23,6 +23,7 @@ from app.schemas.scheduling import (
     StaffOut,
     StaffUpdate,
 )
+from app.services.access import keeps_outside, visible_staff
 from app.services.appointments import lock_staff
 
 router = APIRouter(prefix="/staff", tags=["staff"])
@@ -33,10 +34,23 @@ def _not_found() -> AppError:
 
 
 async def _staff(ctx: TenantContext, db: AsyncSession, staff_id: uuid.UUID) -> Staff:
+    """A doctor the caller may see; others look like they do not exist."""
     staff = await StaffRepository(db).get(ctx.org_id, staff_id)
-    if staff is None:
+    visible = await visible_staff(db, ctx.org_id, ctx.scope)
+    if staff is None or (visible is not None and staff_id not in visible):
         raise _not_found()
     return staff
+
+
+async def _hours_staff(ctx: TenantContext, db: AsyncSession, staff_id: uuid.UUID) -> Staff:
+    """A doctor whose hours and time off the caller may change: any visible one, or their own."""
+    staff = await _staff(ctx, db, staff_id)
+    own = (
+        has_permission(ctx.role, Permission.STAFF_WRITE_OWN) and staff_id == ctx.scope.own_staff_id
+    )
+    if has_permission(ctx.role, Permission.STAFF_WRITE) or own:
+        return staff
+    raise AppError(403, "forbidden", "You do not have permission to do this.")
 
 
 async def _check_services(ctx: TenantContext, db: AsyncSession, ids: list[uuid.UUID]) -> None:
@@ -63,7 +77,8 @@ async def list_staff(
     db: AsyncSession = Depends(get_session),
 ) -> list[StaffOut]:
     repo = StaffRepository(db)
-    members = await repo.list_all(ctx.org_id)
+    visible = await visible_staff(db, ctx.org_id, ctx.scope)
+    members = [m for m in await repo.list_all(ctx.org_id) if visible is None or m.id in visible]
     services = await repo.service_ids(ctx.org_id, [m.id for m in members])
     return [
         StaffOut(
@@ -84,15 +99,20 @@ async def create_staff(
     ctx: TenantContext = Depends(require_permission(Permission.STAFF_WRITE)),
     db: AsyncSession = Depends(get_session),
 ) -> StaffOut:
+    if ctx.scope.location_ids is not None and not ctx.scope.location_ids:
+        raise AppError(403, "forbidden", "You have not been given a branch yet.")
     await _check_services(ctx, db, data.service_ids)
     repo = StaffRepository(db)
     staff = await repo.add(
         Staff(organization_id=ctx.org_id, name=data.name, title=data.title, email=data.email)
     )
     await repo.set_services(ctx.org_id, staff.id, data.service_ids)
-    sole = await LocationRepository(db).default_for_org(ctx.org_id)
-    if sole is not None:  # a single-branch clinic: everyone works there
-        await repo.set_locations(ctx.org_id, staff.id, [sole.id])
+    if ctx.scope.location_ids is not None:  # a branch-scoped admin adds people to their branches
+        await repo.set_locations(ctx.org_id, staff.id, sorted(ctx.scope.location_ids, key=str))
+    else:
+        sole = await LocationRepository(db).default_for_org(ctx.org_id)
+        if sole is not None:  # a single-branch clinic: everyone works there
+            await repo.set_locations(ctx.org_id, staff.id, [sole.id])
     await db.commit()
     return await _out(db, ctx, staff)
 
@@ -133,6 +153,9 @@ async def delete_staff(
     db: AsyncSession = Depends(get_session),
 ) -> None:
     staff = await _staff(ctx, db, staff_id)
+    where = set(await StaffRepository(db).location_ids(ctx.org_id, staff_id))
+    if ctx.scope.location_ids is not None and not where <= ctx.scope.location_ids:
+        raise AppError(403, "forbidden", "This person also works at branches you do not manage.")
     try:
         await StaffRepository(db).delete(staff)
         await db.commit()
@@ -151,17 +174,23 @@ async def get_weekly_hours(
 ) -> AvailabilityRules:
     await _staff(ctx, db, staff_id)
     rules = await AvailabilityRepository(db).rules(ctx.org_id, [staff_id])
-    return AvailabilityRules(rules=[AvailabilityRule.model_validate(r) for r in rules])
+    return AvailabilityRules(
+        rules=[
+            AvailabilityRule.model_validate(r)
+            for r in rules
+            if ctx.scope.location_ids is None or r.location_id in ctx.scope.location_ids
+        ]
+    )
 
 
 @router.put("/{staff_id}/availability")
 async def replace_weekly_hours(
     staff_id: uuid.UUID,
     data: AvailabilityRules,
-    ctx: TenantContext = Depends(require_permission(Permission.STAFF_WRITE)),
+    ctx: TenantContext = Depends(require_permission(Permission.STAFF_READ)),
     db: AsyncSession = Depends(get_session),
 ) -> AvailabilityRules:
-    await _staff(ctx, db, staff_id)
+    await _hours_staff(ctx, db, staff_id)
     if data.overlapping():
         raise AppError(
             422,
@@ -169,6 +198,19 @@ async def replace_weekly_hours(
             "Working intervals on the same day must not overlap, even at different branches.",
         )
     rules = await _with_branches(ctx, db, staff_id, data.rules)
+    mine = ctx.scope.location_ids
+    if mine is not None:
+        if any(r.location_id not in mine for r in rules):
+            raise AppError(403, "forbidden", "You can only set hours at your own branches.")
+        # Hours at branches the caller does not manage are kept as they are.
+        existing = await AvailabilityRepository(db).rules(ctx.org_id, [staff_id])
+        rules += [AvailabilityRule.model_validate(r) for r in existing if r.location_id not in mine]
+        if AvailabilityRules(rules=rules).overlapping():
+            raise AppError(
+                422,
+                "overlapping_hours",
+                "Working intervals on the same day must not overlap, even at different branches.",
+            )
     await AvailabilityRepository(db).replace_rules(
         ctx.org_id,
         staff_id,
@@ -237,6 +279,9 @@ async def replace_staff_locations(
     if await LocationRepository(db).ids_in_org(ctx.org_id, wanted) != set(wanted):
         raise AppError(422, "unknown_location", "One or more branches do not exist.")
     repo = StaffRepository(db)
+    current = set(await repo.location_ids(ctx.org_id, staff_id))
+    if not keeps_outside(ctx.scope.location_ids, current, set(wanted)):
+        raise AppError(403, "forbidden", "You can only change branches you manage.")
     # Hold this person's booking lock, so no booking can land at a branch we are removing.
     await lock_staff(db, ctx.org_id, [staff_id])
     removed = [x for x in await repo.location_ids(ctx.org_id, staff_id) if x not in wanted]
@@ -272,10 +317,10 @@ async def list_exceptions(
 async def add_exception(
     staff_id: uuid.UUID,
     data: ExceptionCreate,
-    ctx: TenantContext = Depends(require_permission(Permission.STAFF_WRITE)),
+    ctx: TenantContext = Depends(require_permission(Permission.STAFF_READ)),
     db: AsyncSession = Depends(get_session),
 ) -> ExceptionOut:
-    await _staff(ctx, db, staff_id)
+    await _hours_staff(ctx, db, staff_id)
     row = await AvailabilityRepository(db).add_exception(
         AvailabilityException(organization_id=ctx.org_id, staff_id=staff_id, **data.model_dump())
     )
@@ -287,9 +332,10 @@ async def add_exception(
 async def delete_exception(
     staff_id: uuid.UUID,
     exception_id: uuid.UUID,
-    ctx: TenantContext = Depends(require_permission(Permission.STAFF_WRITE)),
+    ctx: TenantContext = Depends(require_permission(Permission.STAFF_READ)),
     db: AsyncSession = Depends(get_session),
 ) -> None:
+    await _hours_staff(ctx, db, staff_id)
     repo = AvailabilityRepository(db)
     row = await repo.get_exception(ctx.org_id, staff_id, exception_id)
     if row is None:

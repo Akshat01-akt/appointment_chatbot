@@ -1,4 +1,4 @@
-export type Role = "owner" | "admin" | "receptionist_manager" | "staff";
+export type Role = "owner" | "clinic_admin" | "branch_admin" | "doctor" | "receptionist";
 
 export type User = {
   id: string;
@@ -25,16 +25,41 @@ export type Organization = {
   industry: string | null;
 };
 
-export type Member = { user_id: string; email: string; full_name: string; role: Role };
+export type Member = {
+  user_id: string;
+  email: string;
+  full_name: string;
+  role: Role;
+  staff_id: string | null;
+  grant_staff_ids: string[];
+  location_ids: string[];
+};
 
-export type Location = { id: string; name: string; address: string | null; timezone: string };
+export type Location = {
+  id: string;
+  name: string;
+  address: string | null;
+  timezone: string;
+  phone: string | null;
+  email: string | null;
+  is_active: boolean;
+};
 
 export const roleLabels: Record<Role, string> = {
   owner: "Owner",
-  admin: "Admin",
-  receptionist_manager: "Receptionist manager",
-  staff: "Staff",
+  clinic_admin: "Clinic admin",
+  branch_admin: "Branch admin",
+  doctor: "Doctor",
+  receptionist: "Receptionist",
 };
+
+/** Mirrors the backend: which roles a member may hand out, and whose access they may change. */
+export function canAssign(actor: Role | undefined, role: Role): boolean {
+  if (actor === "owner") return true;
+  if (actor === "clinic_admin") return role !== "owner";
+  if (actor === "branch_admin") return role === "doctor" || role === "receptionist";
+  return false;
+}
 
 export type Service = {
   id: string;
@@ -83,9 +108,14 @@ export const weekdayNames = ["Monday", "Tuesday", "Wednesday", "Thursday", "Frid
 
 /** Mirrors the backend permission map so the UI hides what the API would refuse. */
 const writers = {
-  services: ["owner", "admin"],
-  staff: ["owner", "admin"],
-  appointments: ["owner", "admin", "receptionist_manager"],
+  organization: ["owner", "clinic_admin"],
+  locations: ["owner", "clinic_admin"],
+  services: ["owner", "clinic_admin"],
+  staff: ["owner", "clinic_admin", "branch_admin"],
+  appointments: ["owner", "clinic_admin", "branch_admin", "doctor", "receptionist"],
+  receptionist: ["owner", "clinic_admin"],
+  conversations: ["owner", "clinic_admin", "branch_admin", "receptionist"],
+  members: ["owner", "clinic_admin", "branch_admin"],
 } as const;
 export function canWrite(role: Role | undefined, area: keyof typeof writers): boolean {
   return role !== undefined && (writers[area] as readonly string[]).includes(role);

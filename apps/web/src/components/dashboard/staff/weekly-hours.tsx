@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { ApiError, api } from "@/lib/api";
 import { useWeeklyRules } from "@/lib/queries";
 import { type WeeklyRule, weekdayNames } from "@/lib/types";
+import { Loading } from "@/components/ui/loading";
 
 const hhmm = (t: string) => t.slice(0, 5);
 
@@ -80,7 +81,7 @@ function Editor({ staffId, initial, canEdit }: { staffId: string; initial: Weekl
 
 export function WeeklyHours({ staffId, canEdit }: { staffId: string; canEdit: boolean }) {
   const rules = useWeeklyRules(staffId);
-  if (rules.isPending) return <p className="text-slate" role="status">Loading hours…</p>;
+  if (rules.isPending) return <Loading className="text-slate">Loading hours…</Loading>;
   if (rules.isError) return <FormMessage>{rules.error.message}</FormMessage>;
   return <Editor staffId={staffId} initial={rules.data.rules} canEdit={canEdit} />;
 }

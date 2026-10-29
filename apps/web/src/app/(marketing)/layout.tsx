@@ -1,14 +1,18 @@
+import { Backdrop } from "@/components/ui/backdrop";
 import { Brand } from "@/components/ui/brand";
 import { LinkButton } from "@/components/ui/button";
 import Link from "next/link";
+import { ThemeToggle } from "@/components/theme-toggle";
 
 export default function MarketingLayout({ children }: LayoutProps<"/">) {
   return (
     <>
-      <header className="border-b border-line">
+      <Backdrop />
+      <header className="sticky top-0 z-20 border-b border-line bg-bg/70 backdrop-blur-md">
         <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-4 sm:px-6">
           <Brand />
           <nav aria-label="Main" className="flex items-center gap-2 sm:gap-4">
+            <ThemeToggle />
             <Link href="/login" className="px-2 py-2 text-sm font-medium hover:underline">
               Log in
             </Link>

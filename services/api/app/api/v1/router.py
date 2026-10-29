@@ -8,6 +8,8 @@ from app.api.v1.endpoints import (
     knowledge,
     locations,
     organizations,
+    patient,
+    portal,
     public,
     receptionist,
     services,
@@ -29,3 +31,5 @@ v1_router.include_router(knowledge.router)
 v1_router.include_router(receptionist.router)
 v1_router.include_router(conversations.router)
 v1_router.include_router(public.router)
+v1_router.include_router(patient.router)
+v1_router.include_router(portal.router)

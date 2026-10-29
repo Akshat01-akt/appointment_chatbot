@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, Header
+from fastapi import APIRouter, Depends, Header, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.providers.base import EmbeddingProvider, LLMProvider
@@ -8,6 +8,7 @@ from app.core.errors import AppError
 from app.core.rate_limit import rate_limit
 from app.core.security import hash_token
 from app.db.session import get_session
+from app.integrations.messaging.email import get_email_sender
 from app.models.conversation import (
     ConversationChannel,
     MessageRole,
@@ -19,6 +20,7 @@ from app.repositories.conversations import ConversationRepository, ReceptionistR
 from app.repositories.organizations import OrganizationRepository
 from app.schemas.receptionist import ChatReply, ChatRequest, MessageOut
 from app.services.chat import ChatService
+from app.services.patient_auth import PatientAuthService, patient_cookie_name
 
 router = APIRouter(prefix="/public/{slug}", tags=["public"])
 
@@ -58,13 +60,18 @@ async def widget_config(slug: str, db: AsyncSession = Depends(get_session)) -> d
 async def chat(
     slug: str,
     data: ChatRequest,
+    request: Request,
     db: AsyncSession = Depends(get_session),
     llm: LLMProvider = Depends(get_llm_provider),
     embedder: EmbeddingProvider = Depends(get_embedding_provider),
     settings: Settings = Depends(get_settings),
 ) -> ChatReply:
     org, config = await _live_receptionist(slug, db)
-    service = ChatService(db, org, config, llm, embedder, settings)
+    # A signed-in patient (verified email) lets Maya manage their appointments.
+    patient_email = await PatientAuthService(db, org, settings, get_email_sender()).session_email(
+        request.cookies.get(patient_cookie_name(slug))
+    )
+    service = ChatService(db, org, config, llm, embedder, settings, patient_email=patient_email)
     conversation, token, result = await service.visitor_message(
         data.conversation_token, data.message
     )

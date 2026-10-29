@@ -6,33 +6,34 @@ import { OrganizationForm } from "@/components/dashboard/settings/organization-f
 import { TeamSection } from "@/components/dashboard/settings/team-section";
 import { FormMessage } from "@/components/auth-shell";
 import { useMe, useOrganization } from "@/lib/queries";
+import { Loading } from "@/components/ui/loading";
+import { canWrite } from "@/lib/types";
 
 export default function SettingsPage() {
   const me = useMe();
   const organization = useOrganization();
   const role = me.data?.memberships[0]?.role;
-  const isAdmin = role === "owner" || role === "admin";
 
   return (
     <>
       <PageHeader title="Settings" description="Your business details, team and locations." />
       {organization.isPending ? (
-        <p className="text-slate" role="status">Loading…</p>
+        <Loading className="text-slate">Loading…</Loading>
       ) : organization.isError ? (
         <FormMessage>{organization.error.message}</FormMessage>
       ) : (
         <div className="grid gap-10">
           <section aria-labelledby="business">
             <h2 id="business" className="mb-3 font-display text-xl font-bold">Business</h2>
-            <OrganizationForm organization={organization.data} canEdit={isAdmin} />
+            <OrganizationForm organization={organization.data} canEdit={canWrite(role, "organization")} />
           </section>
           <section aria-labelledby="team">
             <h2 id="team" className="mb-3 font-display text-xl font-bold">Team</h2>
-            <TeamSection canView={isAdmin || role === "receptionist_manager"} canInvite={isAdmin} />
+            <TeamSection canView={canWrite(role, "members")} canInvite={canWrite(role, "members")} />
           </section>
           <section aria-labelledby="locations">
             <h2 id="locations" className="mb-3 font-display text-xl font-bold">Locations</h2>
-            <LocationsSection canEdit={isAdmin} defaultTimezone={organization.data.timezone} />
+            <LocationsSection canEdit={canWrite(role, "locations")} defaultTimezone={organization.data.timezone} />
           </section>
         </div>
       )}

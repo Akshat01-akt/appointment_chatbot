@@ -67,6 +67,17 @@ async def list_conversations(
     return out
 
 
+@router.get("/conversations/needs-attention")
+async def needs_attention(
+    ctx: TenantContext = Read, db: AsyncSession = Depends(get_session)
+) -> dict[str, int]:
+    """How many patient chats are waiting for a person: the badge on the inbox."""
+    waiting = await ConversationRepository(db).list_all(
+        ctx.org_id, ConversationStatus.HUMAN, ConversationChannel.WEB
+    )
+    return {"count": len(waiting)}
+
+
 @router.get("/conversations/{conversation_id}")
 async def get_conversation(
     conversation_id: uuid.UUID, ctx: TenantContext = Read, db: AsyncSession = Depends(get_session)

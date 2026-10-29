@@ -8,7 +8,7 @@ from app.core.errors import AppError
 from app.core.permissions import Permission
 from app.db.session import get_session
 from app.dependencies.auth import TenantContext, require_permission
-from app.models.booking import AppointmentStatus
+from app.models.booking import Appointment, AppointmentStatus
 from app.repositories.appointments import AppointmentRepository, CustomerRepository
 from app.repositories.scheduling import ServiceRepository
 from app.schemas.appointment import (
@@ -19,12 +19,28 @@ from app.schemas.appointment import (
     CustomerOut,
 )
 from app.schemas.scheduling import SlotOut
+from app.services.access import visible_staff
 from app.services.appointments import Actor, AppointmentService
 from app.services.scheduling import AvailabilityService
 
 router = APIRouter(tags=["appointments"])
 
 IdempotencyKey = Header(default=None, min_length=8, max_length=100)
+
+
+def _in_scope(ctx: TenantContext, appointment: Appointment) -> bool:
+    return ctx.scope.allows_appointment(appointment.staff_id, appointment.location_id)
+
+
+async def _check_staff_choice(
+    ctx: TenantContext, db: AsyncSession, staff_id: uuid.UUID | None
+) -> None:
+    """A member may only pick a doctor they can see."""
+    if staff_id is None:
+        return
+    visible = await visible_staff(db, ctx.org_id, ctx.scope)
+    if visible is not None and staff_id not in visible:
+        raise AppError(403, "forbidden", "You do not have access to this doctor.")
 
 
 def _booking(ctx: TenantContext, db: AsyncSession) -> AppointmentService:
@@ -47,6 +63,7 @@ async def get_availability(
     return [
         SlotOut(staff_id=s.staff_id, location_id=s.location_id, start_at=s.start, end_at=s.end)
         for s in slots
+        if ctx.scope.allows_appointment(s.staff_id, s.location_id)
     ]
 
 
@@ -58,9 +75,10 @@ async def create_appointment(
     ctx: TenantContext = Depends(require_permission(Permission.APPOINTMENTS_WRITE)),
     db: AsyncSession = Depends(get_session),
 ) -> AppointmentOut:
+    await _check_staff_choice(ctx, db, data.staff_id)
     service = _booking(ctx, db)
     appointment = await service.create(
-        data, actor=Actor.STAFF, user=ctx.user, idempotency_key=idempotency_key
+        data, actor=Actor.STAFF, user=ctx.user, idempotency_key=idempotency_key, scope=ctx.scope
     )
     return (await service.present([appointment]))[0]
 
@@ -75,7 +93,7 @@ async def list_appointments(
     db: AsyncSession = Depends(get_session),
 ) -> list[AppointmentOut]:
     rows = await AppointmentRepository(db).search(ctx.org_id, start, end, staff_id, status_filter)
-    return await _booking(ctx, db).present(rows)
+    return await _booking(ctx, db).present([a for a in rows if _in_scope(ctx, a)])
 
 
 @router.get("/appointments/{appointment_id}")
@@ -85,7 +103,7 @@ async def get_appointment(
     db: AsyncSession = Depends(get_session),
 ) -> AppointmentOut:
     appointment = await AppointmentRepository(db).get(ctx.org_id, appointment_id)
-    if appointment is None:
+    if appointment is None or not _in_scope(ctx, appointment):
         raise AppError(404, "not_found", "Appointment not found.")
     return (await _booking(ctx, db).present([appointment]))[0]
 
@@ -97,8 +115,11 @@ async def reschedule_appointment(
     ctx: TenantContext = Depends(require_permission(Permission.APPOINTMENTS_WRITE)),
     db: AsyncSession = Depends(get_session),
 ) -> AppointmentOut:
+    await _check_staff_choice(ctx, db, data.staff_id)
     service = _booking(ctx, db)
-    appointment = await service.reschedule(appointment_id, data, actor=Actor.STAFF, user=ctx.user)
+    appointment = await service.reschedule(
+        appointment_id, data, actor=Actor.STAFF, user=ctx.user, scope=ctx.scope
+    )
     return (await service.present([appointment]))[0]
 
 
@@ -111,7 +132,7 @@ async def cancel_appointment(
 ) -> AppointmentOut:
     service = _booking(ctx, db)
     appointment = await service.cancel(
-        appointment_id, data.reason, actor=Actor.STAFF, user=ctx.user
+        appointment_id, data.reason, actor=Actor.STAFF, user=ctx.user, scope=ctx.scope
     )
     return (await service.present([appointment]))[0]
 

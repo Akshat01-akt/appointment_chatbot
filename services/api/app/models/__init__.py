@@ -11,6 +11,7 @@ from app.models.organization import (
     MembershipLocation,
     Organization,
 )
+from app.models.patient import PatientOtp, PatientSession
 from app.models.scheduling import (
     AvailabilityException,
     Service,
@@ -37,6 +38,8 @@ __all__ = [
     "MembershipLocation",
     "Message",
     "Organization",
+    "PatientOtp",
+    "PatientSession",
     "ReceptionistConfig",
     "Service",
     "Session",

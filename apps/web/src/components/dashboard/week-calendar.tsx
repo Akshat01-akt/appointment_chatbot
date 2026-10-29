@@ -10,6 +10,7 @@ import { useAppointments, useMe, useOrganization, useServices, useStaff } from "
 import { addDays, formatTime, zonedParts, zonedToUtc } from "@/lib/time";
 import { weekStart } from "@/lib/time";
 import { canWrite } from "@/lib/types";
+import { Loading } from "@/components/ui/loading";
 
 const dayNames = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const firstHour = 7;
@@ -36,7 +37,7 @@ export function WeekCalendar() {
   const to = zonedToUtc(nextMonday.year, nextMonday.month, nextMonday.day, 0, 0, timeZone).toISOString();
   const appointments = useAppointments(from, to);
 
-  if (org.isPending || staff.isPending || services.isPending) return <p className="text-slate" role="status">Loading calendar…</p>;
+  if (org.isPending || staff.isPending || services.isPending) return <Loading className="text-slate">Loading calendar…</Loading>;
   if (org.isError || staff.isError || services.isError) return <FormMessage>Could not load the calendar. Refresh to try again.</FormMessage>;
 
   const hours = Array.from({ length: lastHour - firstHour }, (_, i) => firstHour + i);

@@ -60,6 +60,14 @@ class AppointmentRepository:
         result = await self.db.execute(query)
         return result.scalar_one_or_none()
 
+    async def for_customer(self, org_id: uuid.UUID, customer_id: uuid.UUID) -> list[Appointment]:
+        result = await self.db.execute(
+            select(Appointment)
+            .where(Appointment.organization_id == org_id, Appointment.customer_id == customer_id)
+            .order_by(Appointment.start_at)
+        )
+        return list(result.scalars())
+
     async def get_by_idempotency_key(self, org_id: uuid.UUID, key: str) -> Appointment | None:
         result = await self.db.execute(
             select(Appointment).where(

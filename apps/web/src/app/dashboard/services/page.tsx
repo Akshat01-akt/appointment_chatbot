@@ -12,6 +12,7 @@ import { useMe, useServices } from "@/lib/queries";
 import { formatPrice } from "@/lib/time";
 import { canWrite } from "@/lib/types";
 import type { Service } from "@/lib/types";
+import { Loading } from "@/components/ui/loading";
 
 export default function ServicesPage() {
   const role = useMe().data?.memberships[0]?.role;
@@ -38,7 +39,7 @@ export default function ServicesPage() {
       {actionError ? <div className="mb-4"><FormMessage>{actionError}</FormMessage></div> : null}
 
       {services.isPending ? (
-        <p className="text-slate" role="status">Loading services…</p>
+        <Loading className="text-slate">Loading services…</Loading>
       ) : services.isError ? (
         <FormMessage>{services.error.message}</FormMessage>
       ) : services.data.length === 0 ? (

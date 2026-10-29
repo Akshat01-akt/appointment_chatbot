@@ -9,7 +9,7 @@ Appointment-based businesses: salons, clinics, consultants, coaching centers. Th
 ## 3. Capabilities
 - **AI receptionist** answering from approved business information only.
 - **Automated booking:** check availability, choose service/staff, book, reschedule, cancel under business policy, receive confirmations.
-- **Channels:** website chat widget first; later email, SMS, WhatsApp, voice.
+- **Channels:** website chat widget first; phone-call voice for clinics in India next (Phase 5B in the development plan); later email, SMS, WhatsApp.
 - **Integration:** embeddable widget, public API, signed webhooks, calendar/CRM adapters.
 - **Operations:** dashboard, calendar, conversation inbox, analytics, billing.
 
@@ -53,7 +53,7 @@ Grouped as in [DEVELOPMENT_PLAN.md](DEVELOPMENT_PLAN.md#requirements-checklist-f
 - Provider-agnostic adapters with mocks for dev/test.
 
 ## 8. Out of scope for the first release
-Voice, WhatsApp, large integrations catalogue, industry-specific workflows, advanced animations.
+WhatsApp, large integrations catalogue, industry-specific workflows, advanced animations.
 
 ## 9. MVP definition
 One working receptionist for an organization with several services and staff, functioning booking engine, web chat widget, and confirmation emails — built multi-tenant from day one.

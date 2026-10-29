@@ -3,7 +3,7 @@ import smtplib
 from dataclasses import dataclass, field
 from email.message import EmailMessage as MimeMessage
 from functools import lru_cache
-from typing import Protocol
+from typing import Literal, Protocol
 
 from app.core.config import get_settings
 
@@ -30,12 +30,23 @@ class InMemoryEmailSender:
 
 
 class SmtpEmailSender:
-    """Plain SMTP delivery (Mailpit locally). TLS/auth arrive with a production provider."""
+    """SMTP delivery: Mailpit locally, or a provider such as Resend with a login and TLS."""
 
-    def __init__(self, host: str, port: int, sender: str) -> None:
+    def __init__(
+        self,
+        host: str,
+        port: int,
+        sender: str,
+        username: str | None = None,
+        password: str | None = None,
+        security: Literal["none", "starttls", "ssl"] = "none",
+    ) -> None:
         self._host = host
         self._port = port
         self._sender = sender
+        self._username = username
+        self._password = password
+        self._security = security
 
     def _send_blocking(self, message: EmailMessage) -> None:
         mime = MimeMessage()
@@ -43,7 +54,12 @@ class SmtpEmailSender:
         mime["To"] = message.to
         mime["Subject"] = message.subject
         mime.set_content(message.body)
-        with smtplib.SMTP(self._host, self._port, timeout=10) as smtp:
+        connect = smtplib.SMTP_SSL if self._security == "ssl" else smtplib.SMTP
+        with connect(self._host, self._port, timeout=10) as smtp:
+            if self._security == "starttls":
+                smtp.starttls()
+            if self._username and self._password:
+                smtp.login(self._username, self._password)
             smtp.send_message(mime)
 
     async def send(self, message: EmailMessage) -> None:
@@ -55,4 +71,12 @@ def get_email_sender() -> EmailSender:
     settings = get_settings()
     if settings.email_backend == "memory":
         return InMemoryEmailSender()
-    return SmtpEmailSender(settings.smtp_host, settings.smtp_port, settings.email_from)
+    password = settings.smtp_password.get_secret_value() if settings.smtp_password else None
+    return SmtpEmailSender(
+        settings.smtp_host,
+        settings.smtp_port,
+        settings.email_from,
+        settings.smtp_username,
+        password,
+        settings.smtp_security,
+    )

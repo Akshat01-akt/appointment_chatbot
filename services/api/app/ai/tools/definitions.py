@@ -19,7 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.ai.providers.base import EmbeddingProvider, ToolSpec
 from app.core.config import get_settings
 from app.core.errors import AppError
-from app.models.booking import Appointment, AppointmentStatus
+from app.models.booking import Appointment, AppointmentStatus, Customer
 from app.models.conversation import Conversation, ConversationStatus
 from app.models.scheduling import Service
 from app.repositories.scheduling import AvailabilityRepository, ServiceRepository, StaffRepository
@@ -42,6 +42,8 @@ class ToolContext:
     now: datetime
     # Customer messages seen so far; a pending action may only be confirmed after a newer one.
     customer_message_count: int
+    # Verified email of a signed-in patient; their appointments count as "own" in any chat.
+    patient_email: str | None = None
 
     @property
     def tz(self) -> ZoneInfo:
@@ -135,12 +137,19 @@ async def _service(ctx: ToolContext, service_id: uuid.UUID) -> Service:
 
 
 def _own_appointments_query(ctx: ToolContext) -> Any:
-    from sqlalchemy import select
+    from sqlalchemy import or_, select
 
-    return select(Appointment).where(
-        Appointment.organization_id == ctx.org_id,
-        Appointment.conversation_id == ctx.conversation.id,
-    )
+    own = Appointment.conversation_id == ctx.conversation.id
+    if ctx.patient_email:
+        own = or_(
+            own,
+            Appointment.customer_id.in_(
+                select(Customer.id).where(
+                    Customer.organization_id == ctx.org_id, Customer.email == ctx.patient_email
+                )
+            ),
+        )
+    return select(Appointment).where(Appointment.organization_id == ctx.org_id, own)
 
 
 async def _own_appointment(ctx: ToolContext, appointment_id: uuid.UUID) -> Appointment:
@@ -249,7 +258,11 @@ async def get_customer_appointments(ctx: ToolContext, args: NoArgs) -> dict[str,
     )
     appointments = list(result.scalars())
     if not appointments:
-        return {"appointments": [], "note": "No appointments were made in this conversation."}
+        return {
+            "appointments": [],
+            "note": "No upcoming appointments found. A customer who is not signed in only sees "
+            "appointments made in this conversation and can sign in under My appointments.",
+        }
     booking = AppointmentService(ctx.db, ctx.org_id, ctx.timezone)
     presented = await booking.present(appointments)
     return {
@@ -309,7 +322,8 @@ async def prepare_booking(ctx: ToolContext, args: PrepareBookingArgs) -> dict[st
             "consent_required",
             "Ask the customer to agree to be contacted about this booking before continuing.",
         )
-    if not (args.customer_email or args.customer_phone):
+    customer_email = ctx.patient_email or args.customer_email  # a verified email wins
+    if not (customer_email or args.customer_phone):
         raise ToolError("contact_required", "Ask for an email address or phone number.")
     service = await _service(ctx, args.service_id)
     booking = AppointmentService(ctx.db, ctx.org_id, ctx.timezone)
@@ -326,6 +340,11 @@ async def prepare_booking(ctx: ToolContext, args: PrepareBookingArgs) -> dict[st
         raise ToolError(
             "slot_unavailable", "That time is not available. Call check_availability again."
         )
+    if customer_email:
+        try:
+            await booking.ensure_one_per_day(customer_email, start)
+        except AppError as error:
+            raise _booking_error(error) from error
     staff_name = next(
         (m.name for m in await StaffRepository(ctx.db).list_all(ctx.org_id) if m.id == free[0]),
         "our team",
@@ -339,7 +358,7 @@ async def prepare_booking(ctx: ToolContext, args: PrepareBookingArgs) -> dict[st
             "staff_id": str(args.staff_id) if args.staff_id else None,
             "customer": {
                 "name": args.customer_name,
-                "email": args.customer_email,
+                "email": customer_email,
                 "phone": args.customer_phone,
             },
             "notes": args.notes,
@@ -362,6 +381,12 @@ async def prepare_reschedule(ctx: ToolContext, args: PrepareRescheduleArgs) -> d
     except AppError as error:
         raise _booking_error(error) from error
     start = args.new_start_at.astimezone(UTC)
+    owner = await ctx.db.get(Customer, appointment.customer_id)
+    if owner is not None and owner.email:
+        try:
+            await booking.ensure_one_per_day(owner.email, start, ignore=appointment.id)
+        except AppError as error:
+            raise _booking_error(error) from error
     free = await booking.availability.staff_free_at(
         service, start, enforce_lead_time=True, exclude_appointment_id=appointment.id
     )
@@ -499,7 +524,7 @@ TOOLS: dict[str, Tool] = {
         ),
         Tool(
             "get_customer_appointments",
-            "List this customer's upcoming appointments made in this conversation.",
+            "List this customer's upcoming appointments (made in this chat, or all of a signed-in patient's).",
             NoArgs,
             get_customer_appointments,
         ),

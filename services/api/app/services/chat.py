@@ -29,12 +29,15 @@ class ChatService:
         llm: LLMProvider,
         embedder: EmbeddingProvider,
         settings: Settings,
+        patient_email: str | None = None,
     ) -> None:
         self.db = db
         self.organization = organization
         self.settings = settings
         self.conversations = ConversationRepository(db)
-        self.orchestrator = ChatOrchestrator(db, organization, config, llm, embedder, settings)
+        self.orchestrator = ChatOrchestrator(
+            db, organization, config, llm, embedder, settings, patient_email
+        )
 
     def check_message(self, text: str) -> str:
         text = text.strip()

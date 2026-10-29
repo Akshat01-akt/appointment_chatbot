@@ -15,6 +15,7 @@ import { api } from "@/lib/api";
 import { applyApiError } from "@/lib/form-errors";
 import { useMe, useOrganization, useServices, useStaff } from "@/lib/queries";
 import { canWrite } from "@/lib/types";
+import { Loading } from "@/components/ui/loading";
 
 const schema = z.object({ name: z.string().min(1, "Enter a name."), title: z.string() });
 type Values = z.infer<typeof schema>;
@@ -52,7 +53,7 @@ export default function StaffPage() {
     <>
       <PageHeader title="Staff" description="Who customers can book with, and when they work." />
       {staff.isPending || services.isPending ? (
-        <p className="text-slate" role="status">Loading staff…</p>
+        <Loading className="text-slate">Loading staff…</Loading>
       ) : staff.isError ? (
         <FormMessage>{staff.error.message}</FormMessage>
       ) : staff.data.length === 0 ? (

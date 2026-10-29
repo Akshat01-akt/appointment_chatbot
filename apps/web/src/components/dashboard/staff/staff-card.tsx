@@ -48,7 +48,7 @@ export function StaffCard({
     update.mutate({ service_ids: on ? [...assigned, id] : assigned.filter((x) => x !== id) });
 
   return (
-    <li className="p-4">
+    <li className="row-hover p-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <p className="font-semibold">

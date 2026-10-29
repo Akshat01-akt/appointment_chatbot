@@ -6,7 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.core.errors import AppError
-from app.core.permissions import Role
+from app.core.permissions import Role, may_assign
 from app.core.security import hash_token, new_token
 from app.integrations.messaging.email import EmailMessage, EmailSender
 from app.models.organization import Invitation, Membership, Organization
@@ -47,8 +47,8 @@ class OrganizationService:
     ) -> Invitation:
         if inviter.email_verified_at is None:
             raise AppError(403, "email_not_verified", "Verify your email before inviting people.")
-        if data.role == Role.OWNER and inviter_role != Role.OWNER:
-            raise AppError(403, "forbidden", "Only an owner can invite another owner.")
+        if not may_assign(inviter_role, data.role):
+            raise AppError(403, "forbidden", "You cannot invite someone with that role.")
 
         email = data.email.lower()
         existing = await self.users.get_by_email(email)

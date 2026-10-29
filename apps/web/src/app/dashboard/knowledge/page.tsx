@@ -12,6 +12,7 @@ import { Field } from "@/components/ui/field";
 import { ApiError, api } from "@/lib/api";
 import { useKnowledge } from "@/lib/queries";
 import type { SearchHit } from "@/lib/types";
+import { Loading } from "@/components/ui/loading";
 
 export default function KnowledgePage() {
   const docs = useKnowledge();
@@ -26,7 +27,7 @@ export default function KnowledgePage() {
       <PageHeader title="Knowledge" description="What your receptionist knows. It answers only from this and your services, never from guesses." />
 
       {docs.isPending ? (
-        <p className="text-slate" role="status">Loading knowledge…</p>
+        <Loading className="text-slate">Loading knowledge…</Loading>
       ) : docs.isError ? (
         <FormMessage>{docs.error.message}</FormMessage>
       ) : docs.data.length === 0 ? (

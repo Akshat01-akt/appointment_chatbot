@@ -1,3 +1,5 @@
+import { Backdrop } from "@/components/ui/backdrop";
+import { ThemeToggle } from "@/components/theme-toggle";
 import { Brand } from "@/components/ui/brand";
 
 export function AuthShell({
@@ -11,10 +13,16 @@ export function AuthShell({
 }) {
   return (
     <main className="mx-auto flex min-h-screen w-full max-w-md flex-col justify-center px-4 py-10">
-      <Brand />
+      <Backdrop />
+      <div className="flex items-center justify-between">
+        <Brand />
+        <ThemeToggle />
+      </div>
       <h1 className="mt-8 font-display text-3xl font-bold tracking-tight">{title}</h1>
       <p className="mt-2 text-slate">{subtitle}</p>
-      <div className="mt-6">{children}</div>
+      <div className="rise mt-6 rounded-xl border border-line bg-surface/85 p-5 shadow-sm backdrop-blur-sm" style={{ "--d": 2 } as React.CSSProperties}>
+        {children}
+      </div>
     </main>
   );
 }

@@ -11,17 +11,22 @@ import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { api } from "@/lib/api";
 import { applyApiError } from "@/lib/form-errors";
-import { useMembers } from "@/lib/queries";
-import { type Role, roleLabels } from "@/lib/types";
+import { useMe, useMembers } from "@/lib/queries";
+import { canAssign, type Role, roleLabels } from "@/lib/types";
+import { MemberAccess } from "./member-access";
+import { Loading } from "@/components/ui/loading";
 
 const schema = z.object({
   email: z.email("Enter a valid email address."),
-  role: z.enum(["owner", "admin", "receptionist_manager", "staff"]),
+  role: z.enum(["owner", "clinic_admin", "branch_admin", "doctor", "receptionist"]),
 });
 type Values = z.infer<typeof schema>;
 
 export function TeamSection({ canView, canInvite }: { canView: boolean; canInvite: boolean }) {
   const members = useMembers(canView);
+  const me = useMe().data;
+  const actorRole = me?.memberships[0]?.role;
+  const [open, setOpen] = useState<string | null>(null);
   const queryClient = useQueryClient();
   const [formError, setFormError] = useState<string | null>(null);
   const [sentTo, setSentTo] = useState<string | null>(null);
@@ -31,7 +36,7 @@ export function TeamSection({ canView, canInvite }: { canView: boolean; canInvit
     setError,
     reset,
     formState: { errors },
-  } = useForm<Values>({ resolver: zodResolver(schema), defaultValues: { role: "staff" } });
+  } = useForm<Values>({ resolver: zodResolver(schema), defaultValues: { role: "receptionist" } });
 
   const invite = useMutation({
     mutationFn: (values: Values) => api("/organizations/me/invitations", { body: values }),
@@ -48,18 +53,33 @@ export function TeamSection({ canView, canInvite }: { canView: boolean; canInvit
   return (
     <div className="grid gap-6">
       {members.isPending ? (
-        <p className="text-slate" role="status">Loading team…</p>
+        <Loading className="text-slate">Loading team…</Loading>
       ) : members.isError ? (
         <FormMessage>{members.error.message}</FormMessage>
       ) : (
         <ul className="divide-y divide-line rounded-lg border border-line bg-surface">
           {members.data.map((m) => (
-            <li key={m.user_id} className="flex flex-wrap items-center justify-between gap-2 p-4">
-              <div>
-                <p className="font-semibold">{m.full_name}</p>
-                <p className="text-sm text-slate">{m.email}</p>
+            <li key={m.user_id}>
+              <div className="flex flex-wrap items-center justify-between gap-2 p-4">
+                <div>
+                  <p className="font-semibold">{m.full_name}</p>
+                  <p className="text-sm text-slate">{m.email}</p>
+                </div>
+                <div className="flex items-center gap-3">
+                  <span className="text-sm">{roleLabels[m.role]}</span>
+                  {canInvite && m.user_id !== me?.user.id && canAssign(actorRole, m.role) ? (
+                    <button
+                      type="button"
+                      className="text-sm font-medium underline"
+                      aria-expanded={open === m.user_id}
+                      onClick={() => setOpen(open === m.user_id ? null : m.user_id)}
+                    >
+                      {open === m.user_id ? "Close" : "Manage access"}
+                    </button>
+                  ) : null}
+                </div>
               </div>
-              <span className="text-sm">{roleLabels[m.role]}</span>
+              {open === m.user_id ? <MemberAccess key={m.role} member={m} actorRole={actorRole} /> : null}
             </li>
           ))}
         </ul>
@@ -82,7 +102,7 @@ export function TeamSection({ canView, canInvite }: { canView: boolean; canInvit
           <div className="flex flex-col gap-1.5">
             <label htmlFor="invite-role" className="text-sm font-medium">Role</label>
             <select id="invite-role" className="rounded-md border border-line bg-surface px-3 py-2.5 text-sm" {...register("role")}>
-              {(Object.keys(roleLabels) as Role[]).map((r) => (
+              {(Object.keys(roleLabels) as Role[]).filter((r) => canAssign(actorRole, r)).map((r) => (
                 <option key={r} value={r}>{roleLabels[r]}</option>
               ))}
             </select>

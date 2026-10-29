@@ -9,6 +9,11 @@ UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 EXEMPT_PREFIXES = ("/api/v1/public/", "/api/v1/webhooks/")
 
 
+def _exempt(path: str) -> bool:
+    # /patient/* acts on a cookie session, so it is checked like the staff routes.
+    return path.startswith(EXEMPT_PREFIXES) and "/patient/" not in path
+
+
 class OriginCheckMiddleware(BaseHTTPMiddleware):
     """CSRF defence for cookie auth: browsers always send Origin on cross-site unsafe requests."""
 
@@ -17,7 +22,7 @@ class OriginCheckMiddleware(BaseHTTPMiddleware):
         if (
             request.method in UNSAFE_METHODS
             and origin is not None
-            and not request.url.path.startswith(EXEMPT_PREFIXES)
+            and not _exempt(request.url.path)
             and origin.rstrip("/") not in get_settings().allowed_origins
         ):
             return JSONResponse(

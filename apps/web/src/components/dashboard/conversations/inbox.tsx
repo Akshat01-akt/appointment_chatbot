@@ -9,6 +9,7 @@ import { ApiError, api } from "@/lib/api";
 import { useConversation, useConversations } from "@/lib/queries";
 import { formatDateTime } from "@/lib/time";
 import type { ConversationStatus } from "@/lib/types";
+import { Loading } from "@/components/ui/loading";
 
 const filters: { id: ConversationStatus | "all"; label: string }[] = [
   { id: "human", label: "Needs a person" },
@@ -61,7 +62,7 @@ export function Inbox({ timeZone, canWrite }: { timeZone: string; canWrite: bool
 
       <div className="grid overflow-hidden rounded-lg border border-line bg-surface md:grid-cols-[19rem_1fr]">
         <div className="border-b border-line md:border-b-0 md:border-r">
-          {list.isPending ? <p className="p-4 text-slate" role="status">Loading…</p> : null}
+          {list.isPending ? <Loading className="p-4 text-slate">Loading…</Loading> : null}
           {list.isError ? <div className="p-4"><FormMessage>{list.error.message}</FormMessage></div> : null}
           {list.data?.length === 0 ? (
             <p className="p-4 text-sm text-slate">
@@ -89,7 +90,7 @@ export function Inbox({ timeZone, canWrite }: { timeZone: string; canWrite: bool
           {!selected ? (
             <p className="p-4 text-slate">Choose a conversation to read it.</p>
           ) : detail.isPending ? (
-            <p className="p-4 text-slate" role="status">Loading…</p>
+            <Loading className="p-4 text-slate">Loading…</Loading>
           ) : detail.isError ? (
             <div className="p-4"><FormMessage>{detail.error.message}</FormMessage></div>
           ) : (

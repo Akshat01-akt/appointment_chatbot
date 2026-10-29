@@ -234,7 +234,7 @@ async def test_chat_spam_cannot_fill_the_calendar(client_factory: ClientFactory)
                     "prepare_booking",
                     {
                         "service_id": salon.service_id,
-                        "start_at": iso(local_start(3, hour)),
+                        "start_at": iso(local_start(hour - 7, 10)),  # a different day each time
                         "customer_name": "Spammer",
                         "customer_email": "s@example.com",
                         "consent_to_contact": True,

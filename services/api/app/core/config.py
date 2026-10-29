@@ -1,7 +1,7 @@
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import Field, PostgresDsn, RedisDsn, SecretStr
+from pydantic import Field, PostgresDsn, RedisDsn, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -36,11 +36,18 @@ class Settings(BaseSettings):
     email_from: str = "no-reply@ai-receptionist.local"
     smtp_host: str = "localhost"
     smtp_port: int = 1025
+    # A real provider (Resend: smtp.resend.com, user "resend", the API key as password) needs a
+    # login and an encrypted connection: "starttls" on port 587 or "ssl" on port 465.
+    smtp_username: str | None = None
+    smtp_password: SecretStr | None = None
+    smtp_security: Literal["none", "starttls", "ssl"] = "none"
 
     # AI providers. "mock" needs no credentials: it answers from the knowledge base only.
-    llm_provider: Literal["mock", "anthropic"] = "mock"
+    llm_provider: Literal["mock", "anthropic", "openai"] = "mock"
     anthropic_api_key: SecretStr | None = None
-    llm_model: str = "claude-opus-5-5"
+    openai_api_key: SecretStr | None = None
+    llm_model: str = "claude-opus-5-5"  # Anthropic model
+    openai_model: str = "gpt-4.1"
     llm_max_tokens: int = Field(default=1024, ge=64, le=8192)
     llm_effort: Literal["low", "medium", "high"] | None = "low"
     llm_refusal_fallback: bool = True  # server-side fallback when a safety classifier declines
@@ -48,7 +55,19 @@ class Settings(BaseSettings):
     chat_max_tool_rounds: int = Field(default=6, ge=1, le=12)
     chat_max_message_chars: int = Field(default=1000, ge=50, le=8000)
     chat_rate_limit_per_minute: int = 30
+    patient_otp_ttl_minutes: int = 10
+    patient_otp_max_attempts: int = 5
+    patient_otp_resend_seconds: int = 60
+    patient_session_days: int = 30
+    patient_booking_per_minute: int = 20
+    callback_per_minute: int = 5
     chat_max_appointments_per_conversation: int = 3  # stops a visitor filling the calendar
+
+    @model_validator(mode="after")
+    def _login_needs_encryption(self) -> "Settings":
+        if (self.smtp_username or self.smtp_password) and self.smtp_security == "none":
+            raise ValueError("smtp_security must be starttls or ssl when an SMTP login is set")
+        return self
 
     @property
     def is_production(self) -> bool:

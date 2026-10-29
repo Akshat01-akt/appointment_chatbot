@@ -9,6 +9,7 @@ import { Field } from "@/components/ui/field";
 import { ApiError, api } from "@/lib/api";
 import { useTimeOff } from "@/lib/queries";
 import { formatDateTime, zonedToUtc } from "@/lib/time";
+import { Loading } from "@/components/ui/loading";
 
 function parseLocal(value: string, timeZone: string): Date | null {
   const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(value);
@@ -47,7 +48,7 @@ export function TimeOff({ staffId, timeZone, canEdit }: { staffId: string; timeZ
 
   return (
     <div className="grid gap-4">
-      {list.isPending ? <p className="text-slate" role="status">Loading time off…</p> : null}
+      {list.isPending ? <Loading className="text-slate">Loading time off…</Loading> : null}
       {list.data?.length === 0 ? <p className="text-sm text-slate">No time off scheduled.</p> : null}
       {list.data?.length ? (
         <ul className="divide-y divide-line rounded-lg border border-line bg-surface">

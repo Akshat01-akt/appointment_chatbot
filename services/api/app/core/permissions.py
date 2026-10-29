@@ -88,3 +88,22 @@ ROLE_PERMISSIONS: dict[Role, frozenset[Permission]] = {
 
 def has_permission(role: Role, permission: Permission) -> bool:
     return permission in ROLE_PERMISSIONS[role]
+
+
+_BRANCH_ADMIN_MANAGES = frozenset({Role.DOCTOR, Role.RECEPTIONIST})
+
+
+def may_assign(actor: Role, role: Role) -> bool:
+    """Whether `actor` may give someone `role` (by invitation or role change)."""
+    if actor == Role.OWNER:
+        return True
+    if actor == Role.CLINIC_ADMIN:
+        return role != Role.OWNER
+    if actor == Role.BRANCH_ADMIN:
+        return role in _BRANCH_ADMIN_MANAGES
+    return False
+
+
+def may_manage(actor: Role, target: Role) -> bool:
+    """Whether `actor` may change the role or access of someone who currently holds `target`."""
+    return may_assign(actor, target)

@@ -65,6 +65,12 @@ class StaffRepository:
         )
         return result.scalar_one_or_none()
 
+    async def ids_in_org(self, org_id: uuid.UUID, ids: list[uuid.UUID]) -> set[uuid.UUID]:
+        result = await self.db.execute(
+            select(Staff.id).where(Staff.organization_id == org_id, Staff.id.in_(ids))
+        )
+        return set(result.scalars())
+
     async def add(self, staff: Staff) -> Staff:
         self.db.add(staff)
         await self.db.flush()
@@ -117,6 +123,17 @@ class StaffRepository:
             )
         )
         return list(result.scalars())
+
+    async def ids_at_locations(
+        self, org_id: uuid.UUID, location_ids: frozenset[uuid.UUID]
+    ) -> set[uuid.UUID]:
+        result = await self.db.execute(
+            select(StaffLocation.staff_id).where(
+                StaffLocation.organization_id == org_id,
+                StaffLocation.location_id.in_(location_ids),
+            )
+        )
+        return set(result.scalars())
 
     async def set_locations(
         self, org_id: uuid.UUID, staff_id: uuid.UUID, location_ids: list[uuid.UUID]

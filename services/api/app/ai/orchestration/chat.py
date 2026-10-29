@@ -10,7 +10,7 @@ import structlog
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.ai.prompts.system import build_system_prompt
+from app.ai.prompts.system import _escape, build_system_prompt
 from app.ai.providers.base import (
     EmbeddingProvider,
     LLMError,
@@ -29,8 +29,11 @@ from app.models.conversation import (
     ReceptionistConfig,
 )
 from app.models.organization import Organization
+from app.repositories.appointments import CustomerRepository
 from app.repositories.conversations import ConversationRepository
+from app.repositories.scheduling import ServiceRepository, StaffRepository
 from app.services.knowledge import KnowledgeService
+from app.services.notifications import notify_staff_handoff
 
 log = structlog.get_logger()
 
@@ -38,6 +41,7 @@ HISTORY_LIMIT = 30
 MAX_TOOL_RESULT_CHARS = 6000
 UNAVAILABLE_REPLY = "I'm having trouble right now. A team member will follow up with you here."
 HUMAN_REPLY = "A team member has this conversation and will reply here soon."
+HANDOFF_NOTICE = "I've passed this to our team. A team member will reply here soon."
 
 
 @dataclass
@@ -55,7 +59,9 @@ class ChatOrchestrator:
         llm: LLMProvider,
         embedder: EmbeddingProvider,
         settings: Settings,
+        patient_email: str | None = None,
     ) -> None:
+        self.patient_email = patient_email
         self.db = db
         self.organization = organization
         self.config = config
@@ -85,6 +91,9 @@ class ChatOrchestrator:
             return ChatResult(HUMAN_REPLY)
 
         result = await self._run(conversation, text)
+        chose_handoff = any(t.get("tool") == "request_human_handoff" for t in result.trace)
+        if chose_handoff and _needs_person(conversation) and "team" not in result.reply.lower():
+            result.reply = f"{result.reply}\n\n{HANDOFF_NOTICE}".strip()
         await self.conversations.add_message(
             Message(
                 organization_id=org_id,
@@ -96,6 +105,8 @@ class ChatOrchestrator:
             conversation,
         )
         await self.db.commit()
+        if _needs_person(conversation):
+            await notify_staff_handoff(self.db, self.organization, conversation)
         return result
 
     # ------------------------------------------------------------------------------ internals
@@ -110,6 +121,7 @@ class ChatOrchestrator:
             config=self.config,
             hits=hits,
             now_local=now.astimezone(_tz(self.organization.timezone)),
+            directory=await self._directory(conversation),
         )
         history = await self._history(conversation)
         ctx = ToolContext(
@@ -120,6 +132,7 @@ class ChatOrchestrator:
             embedder=self.embedder,
             now=now,
             customer_message_count=await self._customer_message_count(conversation),
+            patient_email=self.patient_email,
         )
 
         for _ in range(self.settings.chat_max_tool_rounds):
@@ -221,6 +234,40 @@ class ChatOrchestrator:
             messages.pop(0)  # the model needs the customer to speak first
         return messages
 
+    async def _directory(self, conversation: Conversation) -> str:
+        """The real ids the model needs. Only message text survives between turns, so without
+        this a live model invents ids (and confirmation codes) it saw in an earlier turn."""
+        org_id = self.organization.id
+        services = [s for s in await ServiceRepository(self.db).list_all(org_id) if s.is_active]
+        staff = [m for m in await StaffRepository(self.db).list_all(org_id) if m.is_active]
+        offered = await StaffRepository(self.db).service_ids(org_id, [m.id for m in staff])
+        names = {s.id: s.name for s in services}
+        lines = ["Directory (copy ids exactly; never invent one):", "Services:"]
+        lines += [f"- {_escape(s.name)}: service_id {s.id}" for s in services]
+        lines.append("Staff:")
+        for m in staff:
+            offers = ", ".join(_escape(names[i]) for i in offered[m.id] if i in names)
+            title = f" ({_escape(m.title)})" if m.title else ""
+            lines.append(
+                f"- {_escape(m.name)}{title}: staff_id {m.id}; offers {offers or 'nothing'}"
+            )
+        if self.patient_email:
+            known = await CustomerRepository(self.db).get_by_email(org_id, self.patient_email)
+            name = f" ({_escape(known.name)})" if known else ""
+            lines.append(
+                f"Signed-in patient: {self.patient_email}{name}, email verified. Use this email "
+                "for bookings; do not ask for it again. They may view and change their own "
+                "appointments."
+            )
+        pending = conversation.state.get("pending")
+        if pending:
+            when = f" at {pending['start_at']}" if pending.get("start_at") else ""
+            lines.append(
+                f"Pending action waiting for the customer's clear yes: {pending['kind']}{when}, "
+                f"confirmation_id {pending['id']}"
+            )
+        return "\n".join(lines) + "\n"
+
     async def _customer_message_count(self, conversation: Conversation) -> int:
         result = await self.db.execute(
             select(func.count())
@@ -232,6 +279,11 @@ class ChatOrchestrator:
             )
         )
         return int(result.scalar_one())
+
+
+def _needs_person(conversation: Conversation) -> bool:
+    """Read the status fresh: a tool may have handed the chat over during this turn."""
+    return bool(conversation.status == ConversationStatus.HUMAN)
 
 
 def _tz(name: str) -> Any:
