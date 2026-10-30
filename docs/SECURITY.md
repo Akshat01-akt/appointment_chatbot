@@ -46,6 +46,14 @@ A phase is not complete until all of this is done and logged below.
 - Held up under attack: SQL injection text (stored literally), mass assignment (`is_platform_admin`, `status`, `slug`, foreign `organization_id` ignored), session fixation (planted cookie never valid), forged cookies, cross-tenant ids on every resource, stored XSS in chat messages and service names (rendered as text, no dialog, no injected elements), upload file names (never used as paths), spoofed `X-Forwarded-For` (does not bypass the per-address limit), public endpoints leak only the intended fields.
 - Dependencies: `npm audit` found 0 vulnerabilities; `pip-audit` flagged only `pip` itself in the dev environment (upgraded).
 
+### Clinic mail accounts (2026-10-30)
+Clinics enter their own SMTP login (Settings > Email). Controls and tests (`tests/api/test_org_mail_settings.py`):
+- Password encrypted at rest (Fernet, `SECRETS_ENCRYPTION_KEY`; saving is refused with 503 outside local/test when no key is set), write-only in the API, absent from every response.
+- Outbound SMTP is a server-side request chosen by a tenant, so: only ports 25/465/587/2525; Gmail and Outlook fix the server (a client-sent host is ignored); a custom host must resolve only to public addresses (loopback, private and link-local such as 169.254.169.254 are refused), checked on save and before every send; the check is skipped only in local/test, where Mailpit is local.
+- Only owner/clinic admin can read or change it; other clinics and other roles get 403 or nothing.
+- Failures show a fixed sentence, never the server's text. Mail falls back to the platform sender so a bad setup cannot lose confirmations or lock staff out.
+- Residual: the DNS check and the connection are separate lookups (a rebinding host could change in between); mail sent from a clinic's own account is not covered by our SPF/DKIM; a lost or rotated key makes saved passwords unreadable (they must be re-entered); no audit log of who changed the account.
+
 ### Residual risks (known, not yet fixed)
 - No TLS/HSTS yet (deployment); session cookie is `Secure` only when `ENVIRONMENT=production`, so production must set it. No strict `script-src` CSP (Next.js inline scripts need nonces).
 - Behind a load balancer, rate limits use the socket address: configure trusted proxy headers (`--forwarded-allow-ips`) or all users share one limit.

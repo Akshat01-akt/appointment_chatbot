@@ -11,6 +11,7 @@ import type {
   KnowledgeDoc,
   ReceptionistConfig,
   Location,
+  MailSettings,
   Me,
   Member,
   Organization,
@@ -93,4 +94,11 @@ export const useConversation = (id: string | null) =>
     queryFn: () => api<ConversationDetail>(`/conversations/${id}`),
     enabled: id !== null,
     refetchInterval: 5_000,
+  });
+
+export const useMailSettings = (enabled: boolean) =>
+  useQuery({
+    queryKey: ["mail-settings"],
+    queryFn: () => api<MailSettings | null>("/organizations/me/mail"),
+    enabled,
   });

@@ -76,6 +76,8 @@ Customer data export and deletion, conversation retention period, audit log rete
 | Revision | Description | Date |
 |---|---|---|
 | 0001 | Enable `btree_gist` and `vector` extensions (no tables) | 2026-10-24 |
+| 0012 | `organization_mail_settings` (one row per clinic: provider, SMTP server, login, encrypted password, from address, last test status) | 2026-10-30 |
+| 0011 | `appointment_reminders` (one claimed row per appointment, kind, recipient and start time; unique) | 2026-10-30 |
 | 0005 | `receptionist_configs`, `conversations`, `messages`; `appointments.conversation_id` | 2026-10-24 |
 | 0004 | `knowledge_documents`, `knowledge_chunks` (pgvector `vector(256)`) | 2026-10-24 |
 | 0003 | `services`, `staff`, `staff_services`, `staff_availability`, `availability_exceptions`, `customers`, `appointments` (exclusion constraint `ex_appointments_no_overlap`), `appointment_status_history` | 2026-10-24 |

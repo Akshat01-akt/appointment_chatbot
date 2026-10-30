@@ -41,6 +41,10 @@ class Settings(BaseSettings):
     smtp_username: str | None = None
     smtp_password: SecretStr | None = None
     smtp_security: Literal["none", "starttls", "ssl"] = "none"
+    # Encrypts clinics' own mail passwords at rest: a Fernet key (`python -c "from
+    # cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`). Required outside
+    # local and test; there a fixed development key is used.
+    secrets_encryption_key: SecretStr | None = None
 
     # AI providers. "mock" needs no credentials: it answers from the knowledge base only.
     llm_provider: Literal["mock", "anthropic", "openai"] = "mock"

@@ -173,3 +173,19 @@ export type PreviewReply = {
   status: ConversationStatus;
   tool_trace: { tool?: string; event?: string; error?: boolean | string; result?: Record<string, unknown> }[];
 };
+
+export type MailProvider = "gmail" | "outlook" | "custom";
+export type MailSettings = {
+  provider: MailProvider;
+  username: string;
+  from_email: string;
+  from_name: string | null;
+  smtp_host: string;
+  smtp_port: number;
+  smtp_security: "starttls" | "ssl";
+  has_password: boolean;
+  status: "ok" | "failed" | null;
+  last_error: string | null;
+  last_checked_at: string | null;
+};
+export type MailTestResult = { ok: boolean; sent_to: string; error: string | null };

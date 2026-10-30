@@ -102,3 +102,29 @@ class AppointmentStatusHistory(IdTimestampMixin, Base):
     actor_user_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
     )
+
+
+class AppointmentReminder(IdTimestampMixin, Base):
+    """One reminder already claimed for one person, so the minute-by-minute job never repeats it."""
+
+    __tablename__ = "appointment_reminders"
+    __table_args__ = (
+        UniqueConstraint(
+            "appointment_id",
+            "kind",
+            "recipient",
+            "for_start_at",
+            name="uq_appointment_reminders_once",
+        ),
+    )
+
+    organization_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("organizations.id", ondelete="CASCADE"), index=True
+    )
+    appointment_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("appointments.id", ondelete="CASCADE"), index=True
+    )
+    kind: Mapped[str] = mapped_column(String(10))  # morning | midway | start
+    recipient: Mapped[str] = mapped_column(String(10))  # patient | doctor
+    # The start time this reminder was for; a moved appointment gets a fresh set.
+    for_start_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

@@ -68,6 +68,7 @@ class PatientAuthService:
         await self.db.commit()
         await self.sender.send(
             EmailMessage(
+                organization_id=self.org.id,
                 to=email,
                 subject=f"Your sign-in code for {self.org.name}",
                 body=(

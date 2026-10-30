@@ -1,5 +1,6 @@
 import asyncio
 import smtplib
+import uuid
 from dataclasses import dataclass, field
 from email.message import EmailMessage as MimeMessage
 from functools import lru_cache
@@ -13,6 +14,8 @@ class EmailMessage:
     to: str
     subject: str
     body: str
+    # Set when the mail belongs to a clinic, so it can go out from that clinic's own mail account.
+    organization_id: uuid.UUID | None = None
 
 
 class EmailSender(Protocol):
@@ -72,11 +75,15 @@ def get_email_sender() -> EmailSender:
     if settings.email_backend == "memory":
         return InMemoryEmailSender()
     password = settings.smtp_password.get_secret_value() if settings.smtp_password else None
-    return SmtpEmailSender(
-        settings.smtp_host,
-        settings.smtp_port,
-        settings.email_from,
-        settings.smtp_username,
-        password,
-        settings.smtp_security,
+    from app.integrations.messaging.org_mail import RoutingEmailSender
+
+    return RoutingEmailSender(
+        SmtpEmailSender(
+            settings.smtp_host,
+            settings.smtp_port,
+            settings.email_from,
+            settings.smtp_username,
+            password,
+            settings.smtp_security,
+        )
     )

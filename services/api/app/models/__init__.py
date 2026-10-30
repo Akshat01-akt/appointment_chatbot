@@ -1,6 +1,11 @@
 """SQLAlchemy models. Import each model module here so Alembic sees it on Base.metadata."""
 
-from app.models.booking import Appointment, AppointmentStatusHistory, Customer
+from app.models.booking import (
+    Appointment,
+    AppointmentReminder,
+    AppointmentStatusHistory,
+    Customer,
+)
 from app.models.conversation import Conversation, Message, ReceptionistConfig
 from app.models.knowledge import KnowledgeChunk, KnowledgeDocument
 from app.models.location import Location
@@ -10,6 +15,7 @@ from app.models.organization import (
     Membership,
     MembershipLocation,
     Organization,
+    OrganizationMailSettings,
 )
 from app.models.patient import PatientOtp, PatientSession
 from app.models.scheduling import (
@@ -24,6 +30,7 @@ from app.models.user import EmailToken, Session, User
 
 __all__ = [
     "Appointment",
+    "AppointmentReminder",
     "AppointmentStatusHistory",
     "AvailabilityException",
     "Conversation",
@@ -38,6 +45,7 @@ __all__ = [
     "MembershipLocation",
     "Message",
     "Organization",
+    "OrganizationMailSettings",
     "PatientOtp",
     "PatientSession",
     "ReceptionistConfig",

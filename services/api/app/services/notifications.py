@@ -56,6 +56,7 @@ async def notify_appointment(db: AsyncSession, appointment: Appointment, kind: K
         )
         await get_email_sender().send(
             EmailMessage(
+                organization_id=org.id,
                 to=customer.email,
                 subject=f"{subject} - {org.name}",
                 body=(
@@ -109,6 +110,7 @@ async def notify_staff_handoff(
         for address in recipients:
             await sender.send(
                 EmailMessage(
+                    organization_id=organization.id,
                     to=address,
                     subject=f"A patient wants to talk to you - {organization.name}",
                     body=(

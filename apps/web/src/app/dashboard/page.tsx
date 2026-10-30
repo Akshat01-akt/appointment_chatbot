@@ -4,14 +4,18 @@ import Link from "next/link";
 import { useState } from "react";
 
 import { FormMessage } from "@/components/auth-shell";
+import { BookingLinkBar } from "@/components/dashboard/booking-link-bar";
 import { PageHeader } from "@/components/dashboard/page-header";
-import { useAppointments, useOrganization, useServices, useStaff } from "@/lib/queries";
+import { SetupChecklist } from "@/components/dashboard/setup-checklist";
+import { useAppointments, useMe, useOrganization, useServices, useStaff } from "@/lib/queries";
+import { canWrite } from "@/lib/types";
 import { addDays, formatDateTime, weekStart, zonedParts, zonedToUtc } from "@/lib/time";
 import { Loading } from "@/components/ui/loading";
 
 export default function OverviewPage() {
   const [loadedAt] = useState(() => new Date()); // fixed per visit, keeps rendering pure
   const org = useOrganization();
+  const role = useMe().data?.memberships[0]?.role;
   const timeZone = org.data?.timezone ?? "UTC";
   const services = useServices();
   const staff = useStaff();
@@ -49,6 +53,8 @@ export default function OverviewPage() {
   return (
     <>
       <PageHeader title="Overview" description="What's booked and who's working." />
+      {canWrite(role, "services") ? <SetupChecklist /> : null}
+      <BookingLinkBar />
       <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-line bg-line lg:grid-cols-4">
         {stats.map((s, i) => (
           <div key={s.label} style={{ "--d": i } as React.CSSProperties} className="rise bg-surface p-4">

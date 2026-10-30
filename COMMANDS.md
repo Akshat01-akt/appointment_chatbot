@@ -48,7 +48,7 @@ export REDIS_URL=redis://localhost:6381/0
 .venv/bin/alembic upgrade head
 .venv/bin/uvicorn app.main:app --reload --port 8000
 ```
-Background worker (ARQ): `.venv/bin/arq app.workers.settings.WorkerSettings`
+Background worker (ARQ): `.venv/bin/arq app.workers.settings.WorkerSettings` — sends the appointment reminder emails (cron, every minute). In Docker, rebuild it after pulling: `docker compose up -d --build api worker`; in Docker `SMTP_HOST` must be `mailpit`, not `localhost`.
 
 Migrations (from `services/api`, with `DATABASE_URL` set):
 ```bash
@@ -67,7 +67,7 @@ export DATABASE_URL=postgresql://receptionist:change-me@localhost:5434/ai_recept
        REDIS_URL=redis://localhost:6381/15 ENVIRONMENT=test EMAIL_BACKEND=memory
 .venv/bin/ruff check . && .venv/bin/ruff format --check .     # lint + format (use `ruff format .` to fix)
 .venv/bin/mypy                                                # strict type check
-.venv/bin/pytest -q -p no:logging                             # all tests (~55 s, 269 tests)
+.venv/bin/pytest -q -p no:logging                             # all tests (~60 s, 305 tests)
 .venv/bin/pytest tests/api/test_chat.py -q -p no:logging      # one file
 .venv/bin/pytest -k booking -q -p no:logging                  # by keyword
 ```
@@ -91,6 +91,21 @@ EMAIL_FROM="Bright Smile <no-reply@mail.yourdomain.com>"   # a domain you verifi
 WEB_BASE_URL=https://app.yourdomain.com                    # links in emails
 ```
 Verify the sending domain in Resend first (add the SPF and DKIM records it shows). A login without `SMTP_SECURITY=starttls|ssl` is refused at startup. Remove the lines to go back to Mailpit.
+
+### Each clinic's own mail account
+Owners and clinic admins set it in the dashboard: **Settings > Email** (Gmail, Outlook or another SMTP server, then *Send test email*). Their password is encrypted with `SECRETS_ENCRYPTION_KEY`; in local development a fixed dev key is used, everywhere else generate one (command in `.env.example`) and keep it stable. Mail without a working clinic account goes out from the platform address set below.
+
+### Platform mail with Gmail (SMTP)
+Turn on 2-step verification for the Google account, then create an **App password** (Google Account > Security > App passwords). Your normal Gmail password does not work. In the root `.env`:
+```bash
+SMTP_HOST=smtp.gmail.com
+SMTP_PORT=587
+SMTP_SECURITY=starttls
+SMTP_USERNAME=yourclinic@gmail.com
+SMTP_PASSWORD=abcdefghijklmnop    # the 16-character app password, no spaces
+EMAIL_FROM="Bright Smile <yourclinic@gmail.com>"   # must be the same Gmail address, or Gmail rewrites it
+```
+Then `docker compose up -d api worker`. Gmail allows about 500 emails a day for a personal account, which is fine for testing but not for a live clinic (use Resend or similar then). Remove the lines to go back to Mailpit.
 
 ## Frontend (Next.js) — `apps/web`
 ```bash

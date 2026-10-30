@@ -7,6 +7,7 @@ from app.api.v1.endpoints import (
     health,
     knowledge,
     locations,
+    mail_settings,
     organizations,
     patient,
     portal,
@@ -23,6 +24,7 @@ api_router.include_router(health.router)
 v1_router = APIRouter(prefix="/api/v1")
 v1_router.include_router(auth.router)
 v1_router.include_router(organizations.router)
+v1_router.include_router(mail_settings.router)
 v1_router.include_router(locations.router)
 v1_router.include_router(services.router)
 v1_router.include_router(staff.router)

@@ -2,7 +2,18 @@ import uuid
 from datetime import datetime
 from enum import StrEnum
 
-from sqlalchemy import DateTime, Enum, ForeignKey, Index, String, UniqueConstraint, text
+from sqlalchemy import (
+    Boolean,
+    DateTime,
+    Enum,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    text,
+)
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -98,3 +109,27 @@ class Invitation(IdTimestampMixin, Base):
     )
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class OrganizationMailSettings(IdTimestampMixin, Base):
+    """A clinic's own mail account (SMTP). Its password is stored encrypted, never returned."""
+
+    __tablename__ = "organization_mail_settings"
+
+    organization_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("organizations.id", ondelete="CASCADE"),
+        unique=True,
+    )
+    provider: Mapped[str] = mapped_column(String(10))  # gmail | outlook | custom
+    smtp_host: Mapped[str] = mapped_column(String(255))
+    smtp_port: Mapped[int] = mapped_column(Integer)
+    smtp_security: Mapped[str] = mapped_column(String(10))  # starttls | ssl
+    username: Mapped[str] = mapped_column(String(320))
+    password_encrypted: Mapped[str] = mapped_column(Text)
+    from_email: Mapped[str] = mapped_column(String(320))
+    from_name: Mapped[str | None] = mapped_column(String(100))
+    is_enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    last_status: Mapped[str | None] = mapped_column(String(10))  # ok | failed
+    last_error: Mapped[str | None] = mapped_column(String(300))
+    last_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

@@ -70,6 +70,7 @@ class OrganizationService:
         try:
             await self.email.send(
                 EmailMessage(
+                    organization_id=org.id,
                     to=email,
                     subject=f"You're invited to {org.name}",
                     body=f"{inviter.full_name} invited you to join {org.name} "

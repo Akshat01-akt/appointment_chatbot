@@ -21,6 +21,7 @@
 | Ops | `GET /health`, `GET /ready` |
 | Auth ✅ | `POST /auth/register`, `/auth/login`, `/auth/logout`, `/auth/verify-email`, `/auth/resend-verification`, `/auth/forgot-password`, `/auth/reset-password`; `GET /auth/me` (no refresh: sessions slide) |
 | Organizations ✅ | `GET/PATCH /organizations/me` (organization chosen from the caller's memberships; send `X-Organization-ID` when in several) |
+| Clinic mail account ✅ | `GET/PUT/DELETE /organizations/me/mail`, `POST /organizations/me/mail/test` (owner and clinic admin only; the password is write-only, never returned; the test mails the signed-in user through the clinic account with no fallback) |
 | Team ✅ | `GET /organizations/me/members`, `POST /organizations/me/invitations`, `POST /invitations/accept` |
 | Locations ✅ | `GET/POST /locations`, `GET/PATCH/DELETE /locations/{id}` (cross-tenant ids return 404) |
 | Receptionist ✅ | `GET/PUT /receptionist`, `POST /receptionist/publish`, `POST /receptionist/pause`, `POST /receptionist/preview` (staff test chat) |
