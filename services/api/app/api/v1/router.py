@@ -9,6 +9,7 @@ from app.api.v1.endpoints import (
     locations,
     mail_settings,
     masters,
+    notifications,
     organizations,
     patient,
     portal,
@@ -37,3 +38,4 @@ v1_router.include_router(conversations.router)
 v1_router.include_router(public.router)
 v1_router.include_router(patient.router)
 v1_router.include_router(portal.router)
+v1_router.include_router(notifications.router)

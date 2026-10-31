@@ -10,6 +10,7 @@ from app.models.conversation import Conversation, Message, ReceptionistConfig
 from app.models.knowledge import KnowledgeChunk, KnowledgeDocument
 from app.models.location import Location
 from app.models.masters import Qualification, Specialty, SpecialtyStarterService
+from app.models.notification import Notification
 from app.models.organization import (
     DoctorGrant,
     Invitation,
@@ -45,6 +46,7 @@ __all__ = [
     "DoctorGrant",
     "MembershipLocation",
     "Message",
+    "Notification",
     "Organization",
     "OrganizationMailSettings",
     "PatientOtp",
