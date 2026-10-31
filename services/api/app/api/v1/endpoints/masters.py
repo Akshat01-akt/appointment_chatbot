@@ -1,7 +1,10 @@
 import re
 import uuid
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 
 from fastapi import APIRouter, Depends, status
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import AppError
@@ -80,6 +83,22 @@ def _name_conflict() -> AppError:
     return AppError(409, "name_taken", "That name is already in use.")
 
 
+_NAME_INDEXES = ("uq_specialties_org_name", "uq_qualifications_org_name")
+
+
+@asynccontextmanager
+async def _name_unique(db: AsyncSession) -> AsyncIterator[None]:
+    """Turn a lost race on the unique name index into the same 409 as the pre-check."""
+    try:
+        yield
+        await db.flush()
+    except IntegrityError as exc:
+        if not any(index in str(exc.orig) for index in _NAME_INDEXES):
+            raise
+        await db.rollback()
+        raise _name_conflict() from exc
+
+
 async def _own_specialty(
     repo: MasterRepository, ctx: TenantContext, specialty_id: uuid.UUID
 ) -> Specialty:
@@ -113,7 +132,8 @@ async def create_specialty(
         slug=_slug(data.name),
         **data.model_dump(exclude={"starter_services"}),
     )
-    await repo.add(specialty)
+    async with _name_unique(db):
+        await repo.add(specialty)
     await repo.replace_starter_services(
         specialty.id, _starters(specialty.id, data.starter_services)
     )
@@ -140,6 +160,8 @@ async def update_specialty(
         setattr(specialty, field, value)
     if "name" in changes:
         specialty.slug = _slug(changes["name"])
+    async with _name_unique(db):
+        pass
     if data.starter_services is not None:
         await repo.replace_starter_services(
             specialty.id, _starters(specialty.id, data.starter_services)
@@ -172,7 +194,8 @@ async def create_qualification(
     if await repo.name_taken(Qualification, ctx.org_id, data.name):
         raise _name_conflict()
     qualification = Qualification(organization_id=ctx.org_id, **data.model_dump())
-    await repo.add(qualification)
+    async with _name_unique(db):
+        await repo.add(qualification)
     await db.commit()
     return QualificationOut.model_validate(qualification)
 

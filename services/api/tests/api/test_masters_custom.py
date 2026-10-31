@@ -194,3 +194,46 @@ async def test_only_owner_and_clinic_admin_may_write(
         assert (await member.patch(f"{SP}/{sid}", json={"name": "N"})).status_code == 403, role
         assert (await member.delete(f"{SP}/{sid}")).status_code == 403, role
         assert (await member.post(QU, json={"name": "Nope"})).status_code == 403, role
+
+
+async def _race(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.repositories.masters import MasterRepository
+
+    async def free(self: MasterRepository, *args: object, **kwargs: object) -> bool:
+        return False
+
+    monkeypatch.setattr(MasterRepository, "name_taken", free)
+
+
+async def test_lost_race_on_specialty_create_is_409(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await register(client, "a@example.com", "Alpha")
+    assert (await client.post(SP, json=_body("Mine"))).status_code == 201
+    await _race(monkeypatch)
+    lost = await client.post(SP, json=_body("MINE"))
+    assert lost.status_code == 409
+    assert lost.json()["error"]["code"] == "name_taken"
+
+
+async def test_lost_race_on_specialty_rename_is_409(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await register(client, "a@example.com", "Alpha")
+    await client.post(SP, json=_body("Mine"))
+    other = (await client.post(SP, json=_body("Other"))).json()["id"]
+    await _race(monkeypatch)
+    lost = await client.patch(f"{SP}/{other}", json={"name": "mine"})
+    assert lost.status_code == 409
+    assert lost.json()["error"]["code"] == "name_taken"
+
+
+async def test_lost_race_on_qualification_create_is_409(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await register(client, "a@example.com", "Alpha")
+    assert (await client.post(QU, json={"name": "Dip"})).status_code == 201
+    await _race(monkeypatch)
+    lost = await client.post(QU, json={"name": "DIP"})
+    assert lost.status_code == 409
+    assert lost.json()["error"]["code"] == "name_taken"
