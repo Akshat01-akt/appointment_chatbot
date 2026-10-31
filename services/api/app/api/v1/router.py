@@ -8,6 +8,7 @@ from app.api.v1.endpoints import (
     knowledge,
     locations,
     mail_settings,
+    masters,
     organizations,
     patient,
     portal,
@@ -26,6 +27,7 @@ v1_router.include_router(auth.router)
 v1_router.include_router(organizations.router)
 v1_router.include_router(mail_settings.router)
 v1_router.include_router(locations.router)
+v1_router.include_router(masters.router)
 v1_router.include_router(services.router)
 v1_router.include_router(staff.router)
 v1_router.include_router(appointments.router)

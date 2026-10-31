@@ -9,6 +9,7 @@ from app.models.booking import (
 from app.models.conversation import Conversation, Message, ReceptionistConfig
 from app.models.knowledge import KnowledgeChunk, KnowledgeDocument
 from app.models.location import Location
+from app.models.masters import Qualification, Specialty, SpecialtyStarterService
 from app.models.organization import (
     DoctorGrant,
     Invitation,
@@ -48,9 +49,12 @@ __all__ = [
     "OrganizationMailSettings",
     "PatientOtp",
     "PatientSession",
+    "Qualification",
     "ReceptionistConfig",
     "Service",
     "Session",
+    "Specialty",
+    "SpecialtyStarterService",
     "Staff",
     "StaffAvailability",
     "StaffLocation",
