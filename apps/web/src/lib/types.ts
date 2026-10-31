@@ -83,7 +83,25 @@ export type StaffMember = {
   email: string | null;
   is_active: boolean;
   service_ids: string[];
+  specialty_id: string | null;
+  qualification_ids: string[];
 };
+
+export type StarterService = { id: string; name: string; description: string | null; duration_minutes: number };
+/** `organization_id` is null for the shared list and set for a clinic's own entry. */
+export type Specialty = {
+  id: string;
+  organization_id: string | null;
+  name: string;
+  slug: string;
+  keywords: string[];
+  symptoms: string[];
+  wording_notes: string | null;
+  intake_questions: string[];
+  is_active: boolean;
+  starter_services: StarterService[];
+};
+export type Qualification = { id: string; organization_id: string | null; name: string; field: string | null };
 
 export type WeeklyRule = { weekday: number; start_time: string; end_time: string };
 export type TimeOff = { id: string; starts_at: string; ends_at: string; reason: string | null };
@@ -112,6 +130,7 @@ const writers = {
   locations: ["owner", "clinic_admin"],
   services: ["owner", "clinic_admin"],
   staff: ["owner", "clinic_admin", "branch_admin"],
+  masters: ["owner", "clinic_admin"],
   appointments: ["owner", "clinic_admin", "branch_admin", "doctor", "receptionist"],
   receptionist: ["owner", "clinic_admin"],
   conversations: ["owner", "clinic_admin", "branch_admin", "receptionist"],

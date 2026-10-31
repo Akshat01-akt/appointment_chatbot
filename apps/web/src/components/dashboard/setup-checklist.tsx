@@ -52,6 +52,14 @@ export function SetupChecklist() {
       done: activeStaff.length > 0,
     },
     {
+      key: "specialty",
+      title: "Set a specialty for each doctor",
+      hint: "Maya uses it to send patients to the right doctor.",
+      href: "/dashboard/staff",
+      action: "Set specialties",
+      done: activeStaff.length > 0 && activeStaff.every((s) => s.specialty_id !== null),
+    },
+    {
       key: "hours",
       title: "Set working hours",
       hint: "Without hours a doctor has no free times to book.",

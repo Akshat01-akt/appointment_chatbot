@@ -15,8 +15,10 @@ import type {
   Me,
   Member,
   Organization,
+  Qualification,
   Service,
   Slot,
+  Specialty,
   StaffMember,
   TimeOff,
   WeeklyRule,
@@ -43,6 +45,12 @@ export const useServices = () =>
 
 export const useStaff = () =>
   useQuery({ queryKey: ["staff"], queryFn: () => api<StaffMember[]>("/staff") });
+
+export const useSpecialties = () =>
+  useQuery({ queryKey: ["masters", "specialties"], queryFn: () => api<Specialty[]>("/masters/specialties") });
+
+export const useQualifications = () =>
+  useQuery({ queryKey: ["masters", "qualifications"], queryFn: () => api<Qualification[]>("/masters/qualifications") });
 
 export const useWeeklyRules = (staffId: string) =>
   useQuery({

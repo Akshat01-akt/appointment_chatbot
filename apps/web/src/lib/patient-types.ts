@@ -11,6 +11,8 @@ export type PatientDoctor = {
   id: string;
   name: string;
   title: string | null;
+  specialty: string | null;
+  qualifications: string[];
   service_ids: string[];
   working_weekdays: number[]; // 0 = Monday
 };

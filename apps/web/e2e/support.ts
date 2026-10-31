@@ -54,10 +54,12 @@ export async function createClinic(options: { publish?: boolean } = {}): Promise
   const consultation = await service("Dental Consultation", 30);
   const rootCanal = await service("Root Canal Treatment", 90);
 
+  const specialties = await ok<{ id: string; name: string }[]>(await owner.get("/api/v1/masters/specialties"));
+  const dentist = specialties.find((s) => s.name === "Dentist")!.id;
   const doctor = async (doctorName: string, hours: Hours) => {
     const { id: staffId } = await ok<{ id: string }>(
       await owner.post("/api/v1/staff", {
-        data: { name: doctorName, title: "Dentist", service_ids: [consultation, rootCanal] },
+        data: { name: doctorName, title: "Dentist", service_ids: [consultation, rootCanal], specialty_id: dentist },
       }),
       201,
     );
