@@ -15,6 +15,7 @@ from app.models.booking import (
     AppointmentStatusHistory,
     Customer,
 )
+from app.models.notification import NotificationKind
 from app.models.scheduling import Service
 from app.models.user import User
 from app.repositories.appointments import AppointmentRepository, CustomerRepository
@@ -30,6 +31,7 @@ from app.services.access import AccessScope
 from app.services.availability import Slot, blocked_period
 from app.services.notifications import notify_appointment
 from app.services.scheduling import AvailabilityService, rules_for
+from app.services.staff_notifications import notify_appointment_event
 
 OVERLAP_CONSTRAINT = "ex_appointments_no_overlap"
 IDEMPOTENCY_CONSTRAINT = "uq_appointments_organization_id"
@@ -165,6 +167,9 @@ class AppointmentService:
             await self._history(appointment, None, user, "booked")
             await self.db.commit()
             await notify_appointment(self.db, appointment, "booked")
+            await notify_appointment_event(
+                self.db, appointment, NotificationKind.APPOINTMENT_BOOKED, user.id if user else None
+            )
             return appointment
         raise _slot_unavailable()
 
@@ -244,6 +249,12 @@ class AppointmentService:
             )
             await self.db.commit()
             await notify_appointment(self.db, appointment, "rescheduled")
+            await notify_appointment_event(
+                self.db,
+                appointment,
+                NotificationKind.APPOINTMENT_RESCHEDULED,
+                user.id if user else None,
+            )
             return appointment
         await self.db.rollback()
         raise _slot_unavailable()
@@ -301,6 +312,9 @@ class AppointmentService:
         await self._history(appointment, AppointmentStatus.CONFIRMED, user, reason or "cancelled")
         await self.db.commit()
         await notify_appointment(self.db, appointment, "cancelled")
+        await notify_appointment_event(
+            self.db, appointment, NotificationKind.APPOINTMENT_CANCELLED, user.id if user else None
+        )
         return appointment
 
     # ------------------------------------------------------------------ views

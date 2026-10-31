@@ -1,11 +1,23 @@
 import uuid
 from datetime import datetime
+from enum import StrEnum
 
 from sqlalchemy import DateTime, ForeignKey, Index, String, Text, desc
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base, IdTimestampMixin
+
+
+class NotificationKind(StrEnum):
+    """The only kinds of staff notification. Later events import these, never retype them."""
+
+    APPOINTMENT_BOOKED = "appointment.booked"
+    APPOINTMENT_RESCHEDULED = "appointment.rescheduled"
+    APPOINTMENT_CANCELLED = "appointment.cancelled"
+    HANDOFF_REQUESTED = "handoff.requested"
+    CALLBACK_REQUESTED = "callback.requested"
+    MAIL_FAILED = "mail.failed"
 
 
 class Notification(IdTimestampMixin, Base):
