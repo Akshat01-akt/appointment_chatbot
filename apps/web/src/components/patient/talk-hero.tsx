@@ -94,7 +94,11 @@ export function TalkHero({ slug }: { slug: string }) {
 
   async function send(text: string, byVoice: boolean) {
     const message = text.trim();
-    if (!message || busy.current) return;
+    if (!message) return;
+    if (busy.current) {
+      setProblem("Maya is still answering. Try again in a moment.");
+      return;
+    }
     busy.current = true;
     stopSpeaking();
     setProblem(null);
@@ -154,8 +158,9 @@ export function TalkHero({ slug }: { slug: string }) {
   }
 
   function toggleTalk() {
-    if (mode === "listening") {
-      stopListen.current?.();
+    // Also covers a second tap before the microphone has started: stop, never start twice.
+    if (stopListen.current) {
+      stopListen.current();
       stopListen.current = null;
       setMode("idle");
       return;
@@ -165,14 +170,20 @@ export function TalkHero({ slug }: { slug: string }) {
     stopListen.current = startListening(
       (text) => void send(text, true),
       (s) => {
-        if (s === "listening") setMode("listening");
-        else if (s === "idle") setMode((m) => (m === "listening" ? "idle" : m));
+        if (s === "listening") {
+          setMode("listening");
+          return;
+        }
+        stopListen.current = null; // this round of listening is over
+        if (s === "idle") setMode((m) => (m === "listening" ? "idle" : m));
         else {
           setMode("idle");
           setProblem(
             s === "denied"
               ? "Maya can't use your microphone. Allow microphone access in your browser, or type your message below."
-              : "Voice isn't working right now. You can type your message below.",
+              : s === "silent"
+                ? "I did not hear anything. Try again, or type below."
+                : "Voice isn't working right now. You can type your message below.",
           );
         }
       },

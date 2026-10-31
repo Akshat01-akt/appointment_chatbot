@@ -24,7 +24,7 @@ type Recognition = {
 };
 type RecognitionCtor = new () => Recognition;
 
-export type ListenState = "listening" | "idle" | "denied" | "error";
+export type ListenState = "listening" | "idle" | "denied" | "error" | "silent";
 
 function recognitionCtor(): RecognitionCtor | undefined {
   if (typeof window === "undefined") return undefined;
@@ -56,10 +56,11 @@ export function startListening(
     return () => {};
   }
   const recognition = new Ctor();
-  recognition.lang = document.documentElement.lang || "en-IN";
+  recognition.lang = "en-IN";
   recognition.interimResults = false;
   recognition.continuous = false;
   let failed = false;
+  let silent = false;
   let stopped = false;
 
   recognition.onstart = () => onState("listening");
@@ -72,7 +73,11 @@ export function startListening(
     if (text && !stopped) onResult(text);
   };
   recognition.onerror = (event) => {
-    if (event.error === "no-speech" || event.error === "aborted") return; // ends quietly as idle
+    if (event.error === "aborted") return;
+    if (event.error === "no-speech") {
+      silent = true;
+      return;
+    }
     failed = true;
     onState(
       event.error === "not-allowed" || event.error === "service-not-allowed"
@@ -81,7 +86,7 @@ export function startListening(
     );
   };
   recognition.onend = () => {
-    if (!failed) onState("idle");
+    if (!failed) onState(silent ? "silent" : "idle");
   };
   try {
     recognition.start();
@@ -98,18 +103,26 @@ export function startListening(
   };
 }
 
+let latest: SpeechSynthesisUtterance | undefined;
+
 export function speak(text: string, onEnd?: () => void): void {
   if (!speechSupport().synthesis) return;
   window.speechSynthesis.cancel();
   const utterance = new SpeechSynthesisUtterance(text);
+  latest = utterance;
   if (onEnd) {
-    utterance.onend = onEnd;
-    utterance.onerror = onEnd;
+    // Cancelling the previous utterance also fires its end/error; only the newest one counts.
+    const done = () => {
+      if (latest === utterance) onEnd();
+    };
+    utterance.onend = done;
+    utterance.onerror = done;
   }
   window.speechSynthesis.speak(utterance);
 }
 
 export function stopSpeaking(): void {
+  latest = undefined;
   if (typeof window !== "undefined" && window.speechSynthesis)
     window.speechSynthesis.cancel();
 }

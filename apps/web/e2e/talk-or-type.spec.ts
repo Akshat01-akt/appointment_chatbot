@@ -43,7 +43,7 @@ async function stubChat(page: Page, reply = REPLY) {
 /** A browser with a scripted microphone and a speaker that records what it is asked to say. */
 async function fakeSpeech(
   page: Page,
-  mode: "phrase" | "denied" | "none",
+  mode: "phrase" | "denied" | "silent" | "none",
   phrase = "I have a skin rash",
 ) {
   await page.addInitScript(
@@ -70,8 +70,10 @@ async function fakeSpeech(
         start() {
           setTimeout(() => {
             this.onstart?.();
-            if (mode === "denied") {
-              this.onerror?.({ error: "not-allowed" });
+            if (mode === "denied" || mode === "silent") {
+              this.onerror?.({
+                error: mode === "denied" ? "not-allowed" : "no-speech",
+              });
               this.onend?.();
               return;
             }
@@ -114,6 +116,13 @@ test("opens on the text box and the doctors, with Talk hidden where speech is un
   await page.goto(`/book/${clinic.slug}`);
   await expect(page.getByLabel("or type here")).toBeVisible();
   await expect(page.getByText("Dr Skin Expert")).toBeVisible();
+  // each doctor shows the specialty from the catalog
+  await expect(page.locator("li", { hasText: "Dr Skin Expert" })).toContainText(
+    /dermatolog/i,
+  );
+  await expect(page.locator("li", { hasText: "Dr Test One" })).toContainText(
+    "Dentist",
+  );
   await expect(page.getByText("Dr Test One")).toBeVisible();
   await expect(page.getByRole("button", { name: /Talk to Maya/ })).toHaveCount(
     0,
@@ -191,4 +200,24 @@ test("Book without chat opens the form flow", async ({ page }) => {
   await expect(
     page.getByRole("button", { name: /Dental Consultation/ }),
   ).toBeVisible();
+});
+
+test("Ask Maya stays available on the form flow but not on the Talk page", async ({
+  page,
+}) => {
+  await fakeSpeech(page, "none");
+  await page.goto(`/book/${clinic.slug}?form=1`);
+  await expect(page.getByRole("button", { name: "Ask Maya" })).toBeVisible();
+  await page.getByRole("button", { name: "Ask Maya" }).click();
+  await expect(page.getByRole("dialog", { name: /Chat with/ })).toBeVisible();
+});
+
+test("hearing nothing shows a hint and typing still works", async ({
+  page,
+}) => {
+  await fakeSpeech(page, "silent");
+  await page.goto(`/book/${clinic.slug}`);
+  await page.getByRole("button", { name: /Talk to Maya/ }).click();
+  await expect(page.getByText(/did not hear anything/)).toBeVisible();
+  await expect(page.getByLabel("or type here")).toBeEnabled();
 });
