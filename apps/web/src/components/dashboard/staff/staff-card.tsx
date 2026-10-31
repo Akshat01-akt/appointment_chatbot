@@ -51,7 +51,7 @@ export function StaffCard({
   const addStarters = useMutation({
     mutationFn: () => api<Service[]>(`/staff/${staff.id}/starter-services`, { method: "POST" }),
     onSuccess: (created) => {
-      setAdded(created.length > 0 ? `Added ${created.length} new ${created.length === 1 ? "service" : "services"} and assigned them to ${staff.name}.` : `Every starter service was already set up for ${staff.name}.`);
+      setAdded(created.length > 0 ? `Added ${created.length} new ${created.length === 1 ? "service" : "services"} and assigned them to ${staff.name}.` : `No new services were needed for ${staff.name}.`);
       refresh();
       queryClient.invalidateQueries({ queryKey: ["services"] });
     },

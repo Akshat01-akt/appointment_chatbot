@@ -76,6 +76,8 @@ test.describe("specialty and qualification setup", () => {
       const checklistItem = page
         .getByRole("region", { name: "Get ready for your first booking" })
         .locator("li", { hasText: "Set a specialty for each doctor" });
+      // The checklist renders only once locations, services, staff and hours have loaded, so wait for it first.
+      await expect(page.getByRole("region", { name: "Get ready for your first booking" }).getByRole("progressbar")).toBeVisible();
       await expect(checklistItem).toHaveAttribute("data-done", "false"); // Dr Custom Care has no specialty yet
       await page.goto("/dashboard/staff");
       await page.getByRole("button", { name: "Add your own specialty" }).click();
@@ -136,6 +138,7 @@ test.describe("specialty and qualification setup", () => {
       await page.getByRole("button", { name: "View Dr Visible" }).click();
       const card = page.getByRole("region", { name: "Specialty for Dr Visible" });
       await expect(card.getByLabel("Specialty")).toBeDisabled();
+      await expect(card.getByLabel("Specialty")).toHaveValue(await sharedId(clinic, "specialties", "Dermatologist"));
       await expect(card.getByRole("button", { name: "Add starter services" })).toHaveCount(0);
       await expect(page.getByRole("button", { name: "Add your own specialty" })).toHaveCount(0);
       await expect(page.getByRole("button", { name: "Add your own qualification" })).toHaveCount(0);
