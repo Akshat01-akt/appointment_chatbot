@@ -350,3 +350,60 @@ test("a voice result while a reply is in flight shows a hint, keeps the draft, a
   await expect(page.getByText(REPLY)).toBeVisible();
   await expect(page.getByText("Maya is still answering")).toHaveCount(0);
 });
+
+for (const [label, size] of [
+  ["desktop", { width: 1280, height: 800 }],
+  ["phone", { width: 390, height: 700 }],
+] as const) {
+  test(`a long chat scrolls inside the window with the composer pinned at the bottom (${label})`, async ({
+    page,
+  }) => {
+    test.setTimeout(90_000);
+    await page.setViewportSize(size);
+    await fakeSpeech(page, "none");
+    let n = 0;
+    await page.route("**/public/*/chat", async (route) => {
+      n += 1;
+      const reply =
+        `Reply number ${n}. ` +
+        "Here is some long advice about your visit and the doctors. ".repeat(6);
+      await route.fulfill({
+        json: { reply, conversation_token: "tok-1", status: "ai" },
+      });
+    });
+    await page.goto(`/book/${clinic.slug}`);
+    const box = page.getByLabel("or type here");
+    for (let i = 1; i <= 8; i++) {
+      await box.fill(`message ${i}`);
+      await box.press("Enter");
+      await expect(page.getByText(`Reply number ${i}.`)).toBeVisible();
+    }
+    const log = page.getByRole("log");
+    // (1) the text box and (2) the newest reply are in view
+    await expect(box).toBeInViewport();
+    await expect(page.getByText("Reply number 8.")).toBeInViewport();
+    // (3) the list scrolls inside the window and sits at the bottom
+    const m = await log.evaluate((el) => ({
+      scrollable: el.scrollHeight > el.clientHeight,
+      atBottom: el.scrollHeight - el.scrollTop - el.clientHeight <= 2,
+    }));
+    expect(m).toEqual({ scrollable: true, atBottom: true });
+    // (4) the composer is below the last message, and the page has no sideways scroll
+    const last = (await page.getByText("Reply number 8.").boundingBox())!;
+    const field = (await box.boundingBox())!;
+    expect(field.y).toBeGreaterThan(last.y + last.height - 1);
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth - window.innerWidth,
+      ),
+    ).toBeLessThanOrEqual(0);
+
+    // scrolling up to read is not undone until something new arrives
+    await log.evaluate((el) => (el.scrollTop = 0));
+    await page.waitForTimeout(300);
+    expect(await log.evaluate((el) => el.scrollTop)).toBe(0);
+    await box.fill("one more");
+    await box.press("Enter");
+    await expect(page.getByText("Reply number 9.")).toBeInViewport();
+  });
+}
