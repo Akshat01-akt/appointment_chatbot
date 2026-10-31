@@ -126,6 +126,16 @@ def test_a_child_with_a_tooth_problem_is_ambiguous_between_dentist_and_pediatric
     )
 
 
+def test_a_son_or_daughter_may_be_an_adult_so_ask_between_gp_and_pediatrician() -> None:
+    assert _names("my son has fever") == ("ambiguous", ["General Physician", "Pediatrician"])
+    assert _names("my daughter has a fever") == (
+        "ambiguous",
+        ["General Physician", "Pediatrician"],
+    )
+    # A word that only fits a child still goes straight to the pediatrician.
+    assert _names("my son is a toddler with fever") == ("match", ["Pediatrician"])
+
+
 def test_ties_between_specialties_are_ambiguous() -> None:
     assert _names("back pain") == ("ambiguous", ["Orthopedist", "Physiotherapist"])
     assert _names("neck pain since a fall") == ("ambiguous", ["Orthopedist", "Physiotherapist"])
@@ -205,6 +215,13 @@ def test_private_keywords_cannot_shadow_shared_ones() -> None:
         "severe allergic reaction to peanuts",
         "chest pain, I want a skin doctor",
         "I want a skin doctor. Also chest pain.",
+        "I am not able to breathe",
+        "cant breath",
+        "I can't breath",
+        "it's hard to breathe",
+        "difficult to breathe since morning",
+        "she fainted in the kitchen",
+        "he passed out",
     ],
 )
 def test_emergency_phrases_are_detected(text: str) -> None:
@@ -230,6 +247,12 @@ def test_ordinary_requests_are_not_emergencies(text: str) -> None:
     assert not is_emergency(text)
 
 
+def test_a_negated_emergency_phrase_still_counts_on_purpose() -> None:
+    # Matching ignores negation: "no chest pain" gets the 112 answer. A false alarm costs one
+    # extra sentence; a missed emergency could cost a life.
+    assert is_emergency("no chest pain, just a skin rash")
+
+
 def test_emergency_matching_is_conservative_about_punctuation() -> None:
     assert is_emergency("chest-pain")
     assert is_emergency("CHEST   PAIN!!!")
@@ -243,3 +266,11 @@ def test_a_doctor_counts_as_named_only_by_full_name_or_dr_and_a_name() -> None:
     assert not patient_named_doctor(["any doctor", "skin rash"], "Dr Vikram Shah")
     assert not patient_named_doctor(["dr shahrukh"], "Dr Vikram Shah")
     assert not patient_named_doctor([], "Dr Vikram Shah")
+
+
+def test_initials_do_not_count_as_naming_a_doctor() -> None:
+    assert not patient_named_doctor(["I need a doctor a.s.a.p"], "Dr A Sharma")
+    assert not patient_named_doctor(["a doctor a bit earlier"], "Dr A Sharma")
+    assert not patient_named_doctor(["dr a please"], "Dr A Sharma")
+    assert patient_named_doctor(["Dr Sharma please"], "Dr A Sharma")
+    assert patient_named_doctor(["a sharma is fine"], "Dr A Sharma")

@@ -10,10 +10,12 @@ Matching method (`rank_specialties`), on the shared specialties plus this clinic
 1. Vocabulary. Each specialty's phrases are its name, keywords and symptoms. A private phrase that
    equals or contains (as whole words) any shared phrase is ignored, so a clinic's private entries
    can never take a shared keyword away from a shared specialty ("no shadowing").
-2. Children. If the text names a child (child, kid, baby, infant, toddler, newborn, son, daughter
-   ...) and the shared Pediatrician is active, the shared General Physician leaves the pool
-   (children's everyday illness goes to the pediatrician). Without a child word the Pediatrician
-   leaves the pool, because its symptoms (rash, cough, ear pain) are adult words too.
+2. Children. If the text names a child (child, kid, baby, infant, toddler, newborn ...) and the
+   shared Pediatrician is active, the shared General Physician leaves the pool (children's
+   everyday illness goes to the pediatrician). "son" or "daughter" alone may mean an adult, so
+   then the General Physician stays and step 5 makes the answer ambiguous between the two. Without
+   any child word the Pediatrician leaves the pool, because its symptoms (rash, cough, ear pain)
+   are adult words too.
 3. Phrase pass. Every phrase is found as a contiguous run of whole words. A match whose span lies
    strictly inside a longer match (of any specialty) is dropped: the longest, most specific phrase
    wins ("child fever" beats "fever", "skin rash" beats "rash"). A specialty scores the total word
@@ -28,6 +30,11 @@ Matching method (`rank_specialties`), on the shared specialties plus this clinic
 
 Emergency detection (`is_emergency`) is a separate, conservative list of whole phrases (chest pain,
 can't breathe, unconscious, suicidal, overdose, seizure ...) and takes precedence over routing.
+Negation is ignored on purpose: "no chest pain" counts as an emergency, because a false alarm only
+adds one sentence while a missed emergency could cost a life.
+
+Routing is used only once the clinic has set a specialty on at least one active doctor
+(`clinic_uses_specialties`); until then Maya books from the directory as before.
 
 Doctors (`doctors_for_specialty`): active, with at least one active service, and whose specialty is
 the given one; doctors with no specialty count as General Physician. Everything is by id.
@@ -51,8 +58,10 @@ PEDIATRICIAN = "pediatrician"
 
 CHILD_WORDS = frozenset(
     "child children childs kid kids baby babies babys infant infants toddler toddlers "
-    "newborn newborns son sons daughter daughters".split()
+    "newborn newborns".split()
 )
+# Words for a child that may also be an adult.
+OFFSPRING_WORDS = frozenset("son sons daughter daughters".split())
 
 # Words that say nothing about which specialty is meant.
 COMMON_WORDS = frozenset(
@@ -70,10 +79,21 @@ EMERGENCY_PHRASES = [
     "crushing chest",
     "heart attack",
     "cant breathe",
+    "cant breath",
     "cannot breathe",
+    "cannot breath",
     "can not breathe",
+    "can not breath",
     "unable to breathe",
+    "unable to breath",
+    "not able to breathe",
+    "not able to breath",
+    "hard to breathe",
+    "hard to breath",
+    "difficult to breathe",
+    "difficult to breath",
     "difficulty breathing",
+    "difficulty in breathing",
     "trouble breathing",
     "struggling to breathe",
     "not breathing",
@@ -92,6 +112,7 @@ EMERGENCY_PHRASES = [
     "unconscious",
     "unresponsive",
     "passed out",
+    "fainted",
     "collapsed",
     "not waking up",
     "having a stroke",
@@ -164,11 +185,13 @@ def is_emergency(text: str) -> bool:
 
 def patient_named_doctor(messages: Iterable[str], doctor_name: str) -> bool:
     """Whether the patient's own words name this doctor: the full name without a title, or
-    "dr"/"doctor" followed by one of the doctor's names. A bare surname is not enough."""
+    "dr"/"doctor" followed by one of the doctor's names. A bare surname is not enough, and
+    initials (name parts under three letters) never count on their own."""
     name = tuple(w for w in normalise(doctor_name) if w not in HONORIFICS)
-    if not name:
+    parts = [part for part in name if len(part) >= 3]
+    if not parts:
         return False
-    wanted = [name] + [(title, part) for part in name for title in ("dr", "doctor")]
+    wanted = [name] + [(title, part) for part in parts for title in ("dr", "doctor")]
     for message in messages:
         words = normalise(message)
         if any(_contains(words, phrase) for phrase in wanted):
@@ -213,10 +236,12 @@ def rank_specialties(
         vocab[row.id] = phrases
 
     pediatrician = next((s for s in pool if _is_shared(s, PEDIATRICIAN)), None)
-    child = pediatrician is not None and any(w in CHILD_WORDS for w in words)
-    if pediatrician is not None:
-        dropped = GENERAL_PHYSICIAN if child else PEDIATRICIAN
-        pool = [s for s in pool if not _is_shared(s, dropped)]
+    certain_child = any(w in CHILD_WORDS for w in words)
+    child = pediatrician is not None and (certain_child or any(w in OFFSPRING_WORDS for w in words))
+    if pediatrician is not None and not child:
+        pool = [s for s in pool if not _is_shared(s, PEDIATRICIAN)]
+    if child and certain_child:
+        pool = [s for s in pool if not _is_shared(s, GENERAL_PHYSICIAN)]
 
     # Phrase pass: whole phrases, longest span wins.
     matches = [
@@ -256,6 +281,20 @@ def rank_specialties(
 
 async def match_specialty(db: AsyncSession, org_id: uuid.UUID, text: str) -> SpecialtyMatch:
     return rank_specialties(text, await MasterRepository(db).specialties_for(org_id), org_id)
+
+
+async def clinic_uses_specialties(db: AsyncSession, org_id: uuid.UUID) -> bool:
+    """Whether any active doctor of the clinic has a specialty set."""
+    result = await db.execute(
+        select(Staff.id)
+        .where(
+            Staff.organization_id == org_id,
+            Staff.is_active.is_(True),
+            Staff.specialty_id.is_not(None),
+        )
+        .limit(1)
+    )
+    return result.first() is not None
 
 
 async def general_physician_id(db: AsyncSession) -> uuid.UUID | None:

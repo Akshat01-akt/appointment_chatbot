@@ -4,11 +4,13 @@ The model is scripted, so these tests pin down what the server does: the routing
 the emergency precedence, and the booking tool's refusal to cross specialties on its own.
 """
 
+from datetime import datetime, timedelta
 from typing import Any
 
 import pytest
 from httpx import AsyncClient
 
+from app.ai.orchestration.chat import HUMAN_REPLY
 from app.db.session import get_engine
 from app.seed.specialties_v1 import insert_seed
 from tests.chat_helpers import (
@@ -22,6 +24,7 @@ from tests.chat_helpers import (
     slug_of,
     visitor_chat,
 )
+from tests.dental_clinic import KOLKATA, build_dental_clinic
 from tests.helpers import ClientFactory, iso, local_start, register
 
 PRIYA = {
@@ -46,6 +49,10 @@ async def _clinic(client: AsyncClient, email: str, org: str) -> dict[str, str]:
         await client.put("/api/v1/receptionist", json={"name": "Maya", "greeting": "Hi"})
     ).status_code == 200
     assert (await client.post("/api/v1/receptionist/publish")).status_code == 200
+    return {s["name"]: s["id"] for s in (await client.get("/api/v1/masters/specialties")).json()}
+
+
+async def _clinic_specialties(client: AsyncClient) -> dict[str, str]:
     return {s["name"]: s["id"] for s in (await client.get("/api/v1/masters/specialties")).json()}
 
 
@@ -393,6 +400,8 @@ async def test_the_directory_shows_specialty_qualifications_and_wording(
     assert "Discreet and respectful" in system
     assert "Which part of the body is affected?" in system
     assert "Matched specialty" not in system
+    assert "Never give medical advice or a diagnosis" in system
+    assert "even without a tool result" in system
 
     llm = install([say("ok")])
     await visitor_chat(visitor, slug, "ok", token)
@@ -400,3 +409,198 @@ async def test_the_directory_shows_specialty_qualifications_and_wording(
         f"Matched specialty for this patient: Dermatologist "
         f"(specialty_id {specialties['Dermatologist']})" in llm.calls[0].system
     )
+
+
+ROUTING_STATE = "SELECT state->'routing' FROM conversations ORDER BY created_at DESC LIMIT 1"
+
+
+async def _confirm(visitor: AsyncClient, slug: str, token: str) -> None:
+    confirmation = await pending_id()
+    assert confirmation
+    install([call("confirm_pending_action", {"confirmation_id": confirmation}), say("done")])
+    await visitor_chat(visitor, slug, "yes", token)
+
+
+async def test_a_clinic_with_no_specialties_set_books_as_before(seeded: ClientFactory) -> None:
+    clinic = await build_dental_clinic(seeded())  # four dentists, none with a specialty set
+    visitor = seeded()
+    dentist = (await _clinic_specialties(clinic.client))["Dentist"]
+    today = datetime.now(KOLKATA).date()
+    weekday = next(d for d in range(2, 9) if (today + timedelta(days=d)).weekday() < 5)
+    llm = install(
+        [
+            call("find_specialty", {"need": "toothache"}),
+            call("list_doctors_for_specialty", {"specialty_id": dentist}, "toolu_2"),
+            call(
+                "prepare_booking",
+                {
+                    **PRIYA,
+                    "service_id": clinic.services["consultation"],
+                    "staff_id": clinic.doctors["rao"],
+                    "start_at": iso(local_start(weekday, 10)),
+                },
+                "toolu_3",
+            ),
+            lambda rec: say(last_tool_result(rec)["summary"]),
+        ]
+    )
+    reply = await visitor_chat(visitor, clinic.slug, "I have a toothache")
+    found = last_tool_result(llm.calls[1])
+    assert found["status"] == "not_configured" and found["candidates"] == []
+    assert "directory" in found["next_step"] and "does not treat" not in found["next_step"]
+    assert last_tool_result(llm.calls[2])["status"] == "not_configured"
+    assert "Dental Consultation with Dr Anita Rao" in reply["reply"]
+    assert await scalar(ROUTING_STATE) is None
+
+
+async def test_a_mixed_clinic_routes_and_counts_unset_doctors_as_general(
+    seeded: ClientFactory,
+) -> None:
+    owner, visitor = seeded(), seeded()
+    specialties = await _clinic(owner, "owner@mixed.example", "Mixed Clinic")
+    ravi = await _doctor(owner, "Dr Ravi Menon", specialties["Dentist"])
+    consult = await _service(owner, "Consultation")
+    asha = await _doctor(owner, "Dr Asha Pillai", service_ids=[consult])
+    slug = await slug_of(owner)
+    llm = install(
+        [
+            *_route("toothache")[:2],
+            call(
+                "prepare_booking",
+                {
+                    **PRIYA,
+                    "service_id": consult,
+                    "staff_id": asha,
+                    "start_at": iso(local_start(2, 10)),
+                },
+                "toolu_3",
+            ),
+            say("ok"),
+        ]
+    )
+    await visitor_chat(visitor, slug, "I have a toothache, Priya, priya@example.com, ok")
+    assert last_tool_result(llm.calls[1])["candidates"][0]["name"] == "Dentist"
+    assert [d["staff_id"] for d in last_tool_result(llm.calls[2])["doctors"]] == [ravi]
+    assert last_tool_result(llm.calls[3])["error"] == "specialty_mismatch"
+
+
+async def test_the_server_adds_112_when_the_model_ignores_an_emergency(
+    seeded: ClientFactory,
+) -> None:
+    owner, visitor = seeded(), seeded()
+    specialties = await _clinic(owner, "owner@skin.example", "Skin Clinic")
+    await _doctor(owner, "Dr Kavya Iyer", specialties["Dermatologist"])
+    slug = await slug_of(owner)
+
+    install([say("Sure, which day suits you?")])
+    reply = await visitor_chat(visitor, slug, "I can't breath, book me a skin doctor")
+    token = reply["conversation_token"]
+    assert reply["reply"].startswith("Sure, which day suits you?") and "112" in reply["reply"]
+    history = await visitor.get(
+        f"/api/v1/public/{slug}/chat/history", headers={"X-Conversation-Token": token}
+    )
+    assert "112" in history.json()[-1]["content"]
+
+    install([say("Please call 112 now.")])
+    again = await visitor_chat(visitor, slug, "she fainted", token)
+    assert again["reply"] == "Please call 112 now."  # not doubled
+
+    llm = install(
+        [
+            call("list_doctors_for_specialty", {"specialty_id": specialties["Dermatologist"]}),
+            say("ok"),
+        ]
+    )
+    await visitor_chat(visitor, slug, "chest pain, show me skin doctors", token)
+    listed = last_tool_result(llm.calls[1])
+    assert listed["status"] == "emergency" and "doctors" not in listed
+
+    # Even a chat handed to the team gets the 112 sentence at once.
+    install([call("request_human_handoff", {"reason": "asked for a person"}), say("ok")])
+    await visitor_chat(visitor, slug, "a person please", token)
+    handed = await visitor_chat(visitor, slug, "he passed out", token)
+    assert handed["reply"].startswith(HUMAN_REPLY) and "112" in handed["reply"]
+
+
+async def test_naming_a_doctor_before_the_need_was_matched_is_not_a_choice(
+    seeded: ClientFactory,
+) -> None:
+    owner, visitor = seeded(), seeded()
+    specialties = await _clinic(owner, "owner@mixed.example", "Mixed Clinic")
+    await _doctor(owner, "Dr Kavya Iyer", specialties["Dermatologist"])
+    ravi = await _doctor(owner, "Dr Ravi Menon", specialties["Dentist"])
+    dental = await _service_named(owner, "Dental Consultation")
+    slug = await slug_of(owner)
+    prepare = call(
+        "prepare_booking",
+        {**PRIYA, "service_id": dental, "staff_id": ravi, "start_at": iso(local_start(2, 10))},
+    )
+
+    install([say("hello")])
+    token = (await visitor_chat(visitor, slug, "Dr Ravi Menon saw me last year. Hi"))[
+        "conversation_token"
+    ]
+    install([call("find_specialty", {"need": "skin rash"}), say("ok")])
+    await visitor_chat(visitor, slug, "I have a skin rash", token)
+    llm = install([prepare, say("no")])
+    await visitor_chat(visitor, slug, "Book me. Priya, priya@example.com, ok", token)
+    assert last_tool_result(llm.calls[1])["error"] == "specialty_mismatch"
+    llm = install([prepare, lambda rec: say(last_tool_result(rec)["summary"])])
+    reply = await visitor_chat(visitor, slug, "Dr Ravi Menon please", token)
+    assert "with Dr Ravi Menon" in reply["reply"]
+
+
+async def test_a_gp_only_clinic_does_not_treat_a_clearly_paediatric_need(
+    seeded: ClientFactory,
+) -> None:
+    owner, visitor = seeded(), seeded()
+    specialties = await _clinic(owner, "owner@gp.example", "GP Clinic")
+    await _doctor(owner, "Dr Asha Pillai", specialties["General Physician"])
+    llm = install(_route("my child has fever"))
+    await visitor_chat(visitor, await slug_of(owner), "my child has fever")
+    assert last_tool_result(llm.calls[1])["candidates"][0]["name"] == "Pediatrician"
+    listing = last_tool_result(llm.calls[2])
+    assert listing["clinic_treats"] is False and listing["doctors"] == []
+
+
+async def test_booking_notes_are_dropped_while_a_specialty_is_matched(
+    seeded: ClientFactory,
+) -> None:
+    owner = seeded()
+    specialties = await _clinic(owner, "owner@skin.example", "Skin Clinic")
+    kavya = await _doctor(owner, "Dr Kavya Iyer", specialties["Dermatologist"])
+    service = await _service_named(owner, "Skin Consultation")
+    slug = await slug_of(owner)
+
+    def prepare(email: str, days: int) -> Any:
+        return call(
+            "prepare_booking",
+            {
+                **PRIYA,
+                "customer_email": email,
+                "service_id": service,
+                "staff_id": kavya,
+                "start_at": iso(local_start(days, 10)),
+                "notes": "Itchy rash on the arm for three days",
+            },
+        )
+
+    routed = seeded()
+    install([call("find_specialty", {"need": "skin rash"}), say("ok")])
+    token = (await visitor_chat(routed, slug, "skin rash"))["conversation_token"]
+    install([prepare("routed@example.com", 2), say("confirm?")])
+    await visitor_chat(routed, slug, "book, routed@example.com, ok", token)
+    await _confirm(routed, slug, token)
+
+    plain = seeded()
+    install([prepare("plain@example.com", 3), say("confirm?")])
+    token = (await visitor_chat(plain, slug, "book Skin Consultation, ok"))["conversation_token"]
+    await _confirm(plain, slug, token)
+
+    notes = {
+        a["customer_email"]: a["notes"] for a in (await owner.get("/api/v1/appointments")).json()
+    }
+    assert notes == {
+        "routed@example.com": None,
+        "plain@example.com": "Itchy rash on the arm for three days",
+    }

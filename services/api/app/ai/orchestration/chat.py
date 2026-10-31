@@ -37,6 +37,7 @@ from app.repositories.masters import MasterRepository
 from app.repositories.scheduling import ServiceRepository, StaffRepository
 from app.services.knowledge import KnowledgeService
 from app.services.notifications import notify_staff_handoff
+from app.services.specialty_routing import is_emergency
 
 log = structlog.get_logger()
 
@@ -45,6 +46,7 @@ MAX_TOOL_RESULT_CHARS = 6000
 UNAVAILABLE_REPLY = "I'm having trouble right now. A team member will follow up with you here."
 HUMAN_REPLY = "A team member has this conversation and will reply here soon."
 HANDOFF_NOTICE = "I've passed this to our team. A team member will reply here soon."
+EMERGENCY_NOTICE = "If this is an emergency, call 112 or go to the nearest emergency room now."
 
 
 @dataclass
@@ -91,12 +93,13 @@ class ChatOrchestrator:
         await self.db.commit()  # the customer's words are kept even if everything below fails
 
         if conversation.status == ConversationStatus.HUMAN:
-            return ChatResult(HUMAN_REPLY)
+            return ChatResult(_with_emergency_notice(text, HUMAN_REPLY))
 
         result = await self._run(conversation, text)
         chose_handoff = any(t.get("tool") == "request_human_handoff" for t in result.trace)
         if chose_handoff and _needs_person(conversation) and "team" not in result.reply.lower():
             result.reply = f"{result.reply}\n\n{HANDOFF_NOTICE}".strip()
+        result.reply = _with_emergency_notice(text, result.reply)
         await self.conversations.add_message(
             Message(
                 organization_id=org_id,
@@ -308,6 +311,13 @@ class ChatOrchestrator:
             )
         )
         return int(result.scalar_one())
+
+
+def _with_emergency_notice(text: str, reply: str) -> str:
+    """The server, not the model, makes sure an apparent emergency always hears about 112."""
+    if is_emergency(text) and "112" not in reply:
+        return f"{reply}\n\n{EMERGENCY_NOTICE}".strip()
+    return reply
 
 
 def _needs_person(conversation: Conversation) -> bool:

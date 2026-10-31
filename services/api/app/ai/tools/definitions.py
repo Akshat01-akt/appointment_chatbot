@@ -14,6 +14,7 @@ from typing import Annotated, Any
 from zoneinfo import ZoneInfo
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationError
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.providers.base import EmbeddingProvider, ToolSpec
@@ -30,6 +31,7 @@ from app.services.appointments import Actor, AppointmentService
 from app.services.knowledge import KnowledgeService
 from app.services.scheduling import AvailabilityService
 from app.services.specialty_routing import (
+    clinic_uses_specialties,
     doctors_for_specialty,
     effective_specialty_id,
     first_active_services,
@@ -58,10 +60,10 @@ class ToolContext:
     now: datetime
     # Customer messages seen so far; a pending action may only be confirmed after a newer one.
     customer_message_count: int
+    # The customer message this turn answers; an emergency in it overrides routing and booking.
+    customer_text: str
     # Verified email of a signed-in patient; their appointments count as "own" in any chat.
     patient_email: str | None = None
-    # The customer message this turn answers; an emergency in it overrides routing and booking.
-    customer_text: str = ""
 
     @property
     def tz(self) -> ZoneInfo:
@@ -306,9 +308,11 @@ async def get_customer_appointments(ctx: ToolContext, args: NoArgs) -> dict[str,
 
 
 # --------------------------------------------------------------------------------------- routing
-# conversation.state["routing"] = {"specialty_id": id or None, "candidates": [ids]}: the specialty
-# the server last matched to the patient's need (or the candidates of an ambiguous need). Bookings
-# must stay inside it unless the patient names the doctor themselves.
+# conversation.state["routing"] = {"specialty_id": id or None, "candidates": [ids], "since": n}:
+# the specialty the server last matched to the patient's need (or the candidates of an ambiguous
+# need), set while answering customer message number n. Bookings must stay inside it unless the
+# patient names the doctor themselves in message n or later. While it is set, booking notes are
+# dropped so intake answers are never stored.
 def _routing(ctx: ToolContext) -> dict[str, Any]:
     return dict(ctx.conversation.state.get("routing") or {})
 
@@ -316,7 +320,11 @@ def _routing(ctx: ToolContext) -> dict[str, Any]:
 def _set_routing(ctx: ToolContext, specialty_id: str | None, candidates: list[str]) -> None:
     ctx.conversation.state = {
         **ctx.conversation.state,
-        "routing": {"specialty_id": specialty_id, "candidates": candidates},
+        "routing": {
+            "specialty_id": specialty_id,
+            "candidates": candidates,
+            "since": ctx.customer_message_count,
+        },
     }
 
 
@@ -327,9 +335,19 @@ def _allowed_specialties(ctx: ToolContext) -> set[uuid.UUID]:
     return {uuid.UUID(c) for c in routing.get("candidates", [])}
 
 
+NOT_CONFIGURED = {
+    "status": "not_configured",
+    "candidates": [],
+    "next_step": "This clinic has not set doctors' specialties. Help from the directory's "
+    "services and doctors as usual.",
+}
+
+
 async def find_specialty(ctx: ToolContext, args: FindSpecialtyArgs) -> dict[str, Any]:
     if is_emergency(args.need) or is_emergency(ctx.customer_text):
         return {"status": "emergency", "candidates": [], "next_step": EMERGENCY_STEP}
+    if not await clinic_uses_specialties(ctx.db, ctx.org_id):
+        return dict(NOT_CONFIGURED)
     found = await match_specialty(ctx.db, ctx.org_id, args.need)
     candidates = [{"specialty_id": str(c.id), "name": c.name} for c in found.candidates]
     if found.status == "none":
@@ -382,6 +400,10 @@ async def _next_free_slot(
 
 
 async def list_doctors_for_specialty(ctx: ToolContext, args: ListDoctorsArgs) -> dict[str, Any]:
+    if is_emergency(ctx.customer_text):
+        return {"status": "emergency", "next_step": EMERGENCY_STEP}
+    if not await clinic_uses_specialties(ctx.db, ctx.org_id):
+        return dict(NOT_CONFIGURED)
     specialty = await MasterRepository(ctx.db).get_specialty(ctx.org_id, args.specialty_id)
     if specialty is None or not specialty.is_active:
         raise ToolError("unknown_specialty", "That specialty does not exist. Call find_specialty.")
@@ -428,17 +450,19 @@ async def list_doctors_for_specialty(ctx: ToolContext, args: ListDoctorsArgs) ->
     }
 
 
-async def _customer_messages(ctx: ToolContext) -> list[str]:
-    from sqlalchemy import select
-
+async def _customer_messages_since_routing(ctx: ToolContext) -> list[str]:
+    """The customer's messages from the one that set the routing onwards."""
     result = await ctx.db.execute(
-        select(Message.content).where(
+        select(Message.content)
+        .where(
             Message.organization_id == ctx.org_id,
             Message.conversation_id == ctx.conversation.id,
             Message.role == MessageRole.CUSTOMER,
         )
+        .order_by(Message.created_at, Message.id)
     )
-    return list(result.scalars())
+    since = int(_routing(ctx).get("since", 1))
+    return list(result.scalars())[max(since - 1, 0) :]
 
 
 def _specialty_mismatch() -> ToolError:
@@ -512,7 +536,7 @@ async def prepare_booking(ctx: ToolContext, args: PrepareBookingArgs) -> dict[st
         if (
             allowed
             and effective_specialty_id(chosen, general) not in allowed
-            and not patient_named_doctor(await _customer_messages(ctx), chosen.name)
+            and not patient_named_doctor(await _customer_messages_since_routing(ctx), chosen.name)
         ):
             raise _specialty_mismatch()
     free = await booking.availability.staff_free_at(
@@ -547,7 +571,7 @@ async def prepare_booking(ctx: ToolContext, args: PrepareBookingArgs) -> dict[st
                 "email": customer_email,
                 "phone": args.customer_phone,
             },
-            "notes": args.notes,
+            "notes": None if allowed else args.notes,  # never store intake answers
         },
     )
     return {
