@@ -1,6 +1,8 @@
 # Development Plan & Progress Tracker
 
-_Last updated: 2026-10-30_ (clinic roles and branches built on branch `clinic-roles-access`, backend tests pass; web, browser and security checks for it still to do; CI unrun)
+_Last updated: 2026-10-31_ (specialty masters, doctor specialty, Maya routing, Talk-or-Type page and dashboard specialty setup built and gated on `clinic-roles-access`; 459 backend and 36 browser tests pass; RLS and audit log paused)
+
+_Previously: 2026-10-30_ (clinic roles and branches built on branch `clinic-roles-access`, backend tests pass; web, browser and security checks for it still to do; CI unrun)
 
 ## Current state
 - The default **Flutter scaffold** lives in `apps/mobile`, separate from the website in `apps/web`. It is untouched; the mobile application will be developed later.
@@ -71,6 +73,13 @@ A module is `[x]` only when its tests have actually been run and passed. Otherwi
 | Appointment reminders (email to patient and doctor) | 6 | Done (backend tests only) | 279 backend passed (10 new); ruff, mypy, alembic check | 2026-10-30 | Migration 0011. ARQ cron each minute: 08:00 clinic time, halfway, at start (visits within 1 h of 08:00 only get the start one). Claim row per person, so no repeats; failed send is retried for 15 min, then dropped. Limits below |
 | Dashboard setup checklist and booking-link bar | 4 | Done (browser, automated) | eslint, tsc; 2 Playwright tests | 2026-10-30 | Checklist (address+phone, service, doctor, hours, publish) for owner/clinic admin; hides itself when complete. Link bar (copy, open, WhatsApp) for every role |
 | Clinic mail accounts (Settings > Email) | 6 | Done (backend tests, browser for the form) | 305 backend passed (26 new); ruff, mypy, alembic check; 4 Playwright tests | 2026-10-30 | Migration 0012. Gmail/Outlook presets or a custom SMTP server; password encrypted (`SECRETS_ENCRYPTION_KEY`); test email; falls back to the platform sender on failure. Covers confirmations, reminders, sign-in codes, hand-off alerts and invitations. Limits below |
+| Specialty masters (shared + private specialties, qualifications, starter services, roles list) | 6 | Done (backend + browser) | 459 backend passed (suite), ruff, mypy, `alembic check`; migrations 0013-0014 up/down/up on scratch DB; 3 Playwright specialty-setup tests | 2026-10-31 | 10 shared specialties and 14 qualifications seeded; private entries per clinic; owner/clinic admin write. Known limit: no delete control for custom entries in the UI (API has it) |
+| Doctor specialty and starter services | 6 | Done (backend + browser) | same run; migration 0015 up/down/up | 2026-10-31 | `staff.specialty_id`, `staff_qualifications`; starter services copied by content (no live link). The copy endpoint returns only newly created services |
+| Maya specialty routing (find_specialty, list_doctors_for_specialty, specialty_mismatch, 112, not_configured) | 6 | Done (scripted model in tests; live OpenAI walk in browser) | 459 backend passed; 3 live chat flows (rash booked, cardiologist refused, chest pain 112) | 2026-10-31 | Keyword-based, English only; the model can skip find_specialty, then nothing is enforced; next free slot is the earliest at any branch (no patient branch in chat); the 112 sentence is not saved to history on the handed-to-team path; "fainted"/"passed out" deliberately conservative; booking notes dropped while routed |
+| Talk-or-Type patient page (`/book/<slug>`) | 6 | Done (browser, stubbed speech) | 13 Playwright tests, build ok | 2026-10-31 | Talk works in Chrome/Edge only; **real microphone speech not tested (manual pass pending)**; Talk button and intro always say "Maya" (configured receptionist name ignored) |
+| Dashboard specialty setup (Staff screen: specialty, qualifications, starter services, custom entries) | 4 | Done (browser, automated) | 3 Playwright tests | 2026-10-31 | Setup checklist item for specialty |
+| Demo multi-specialty clinic (`scripts/seed_multispecialty_clinic.py`) | 6 | Done | Run on the dev DB; used for the browser walk | 2026-10-31 | Dentist, dermatologist, pediatrician; no cardiologist |
+| Phase gate: specialty masters and Talk-or-Type | 6 | Done | See TESTING.md and SECURITY.md (2026-10-31) | 2026-10-31 | 5 attacker tests added, no defects found. Postgres RLS, restricted DB role and audit log are **paused** (plan: `docs/superpowers/plans/2026-10-31-rls-and-audit-logs.md`), the next phases |
 | Voice calls (clinics, India) | 5B | Not started | — | — | Moved up 2026-10-28, before the widget. Text booking tools are reused |
 | Widget & public booking | 6 | Not started | — | — | |
 | Notifications | 6 | Not started | — | — | |
@@ -270,6 +279,7 @@ Progress: **15 / 46** (backend only for the three auth items; web screens not ye
 ## Change log
 | Date | Change |
 |---|---|
+| 2026-10-31 | Specialty masters and Talk-or-Type phase finished and gated: migrations 0013-0015 (shared + private specialties, qualifications, starter services, doctor specialty), Maya routing with 112 and not-treated replies, dashboard setup screens, `/book/<slug>` Talk-or-Type page, demo `seed_multispecialty_clinic.py`. 459 backend tests (5 new security), 36 Playwright tests, lint/tsc/build clean. Attacker review found no defects. Known limits: keyword, English-only routing; Talk is Chrome/Edge only and real voice is untested (manual pass pending); the model can skip find_specialty; next free slot ignores branch; no delete control for custom entries in the UI; starter-services returns only new services; Talk label hard-coded "Maya"; 112 line not saved to history on the hand-off path. Next: the paused RLS / restricted DB role / audit-log plan, then the widget and voice phases. |
 | 2026-10-28 | Voice calls for clinics in India moved up from Phase 9 to a new Phase 5B (before the widget). Plan only, no code. Provider, language and legal questions are open. |
 | 2026-10-24 | Initial docs created; no implementation started. |
 | 2026-10-27 | Dashboard motion pass: calm backdrop, route transition, nav indicator, loading spinner, staggered overview, focus and row-hover states (reduced-motion respected). Build, lint, tsc pass; browser-checked at desktop and phone widths. |

@@ -137,6 +137,21 @@ Sign in at http://localhost:3000/login as `owner@smile-dental.example`. The publ
 already exists (use `--email other@example.com` for a second clinic). Patient scenarios:
 `.venv/bin/pytest tests/api/test_dental_clinic_scenarios.py -q -p no:logging`.
 
+## Demo multi-specialty clinic (dentist, dermatologist, pediatrician; no cardiologist)
+With the stack running and migrated to 0015, create **City Health Clinic** in the dev database from the host
+(the api container does not include `scripts/`):
+```bash
+cd services/api && .venv/bin/python scripts/seed_multispecialty_clinic.py     # prints the login and link
+```
+Sign in at http://localhost:3000/login as `owner@city-health.example` (test password printed by the script);
+patients open `http://localhost:3000/book/city-health-clinic`. Each doctor has a specialty, qualifications,
+starter services and weekly hours. Asking for a cardiologist gets the "we do not treat that" reply; "chest pain"
+gets the 112 reply. Once per database (`--email other@example.com` for another clinic).
+Manual voice check in Chrome (not automatable): open the page, click *Talk to Maya* and allow the microphone;
+say "I have a skin rash" and hear/see the dermatologist; say "I want a cardiologist" and get the not-treated reply;
+say "chest pain" and get the 112 reply; type while Maya speaks and check she stops; open it in Firefox and check
+there is no Talk button. Status: **manual pass pending**.
+
 ## Patient portal (the shareable booking link)
 After seeding the demo clinic, patients use `http://localhost:3000/book/smile-dental-clinic`
 (also `/appointments` and `/contact` under it). The clinic's receptionist must be **published**.
@@ -171,6 +186,11 @@ E2E_LIVE_CHAT=1 npm run e2e          # also the hand-off checks (need LLM_PROVID
 npx playwright show-report           # open the last HTML report; failures keep a trace and screenshot
 ```
 - Tests create their own clinic through the API (one shared clinic per run) and unique patient emails.
+- The full suite (36 tests) hits the auth rate limit if run in one go: run the spec files in batches a minute apart
+  (`npx playwright test e2e/portal.spec.ts`, then the next file, and so on).
+- The api/worker containers read the root `.env`, which may point at a real mail provider. For local runs rebuild
+  them with the mail overridden to Mailpit:
+  `SMTP_HOST=mailpit SMTP_PORT=1025 SMTP_USERNAME= SMTP_PASSWORD= SMTP_SECURITY=none docker compose up -d --build api worker`
 - Registration is limited to 10 a minute and sign-in codes to 10 a minute per address: wait a minute between
   full runs, or a test fails with "Too many requests".
 - Override `E2E_BASE_URL` / `E2E_MAILPIT_URL` to point at another stack.

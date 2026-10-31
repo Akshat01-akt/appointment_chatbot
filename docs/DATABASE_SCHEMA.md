@@ -60,6 +60,11 @@ PostgreSQL, SQLAlchemy 2.x, Alembic. **Status: design only, no migrations yet.**
 | usage_records | organization_id, metric, quantity, period |
 | audit_logs | organization_id (nullable for platform), actor, action, resource, at |
 
+## Implemented notes (0013-0015)
+- Shared rows have `organization_id IS NULL` and are read-only through the API; a clinic's private specialties and qualifications carry its id and are never returned to other clinics. A clinic cannot reuse a shared name.
+- A doctor's specialty is optional. A starter service is a template: "copy" creates ordinary clinic `services` by content (an existing service with the same name is attached instead), so later edits to the specialty never change the copies.
+- A specialty or qualification that a doctor uses cannot be deleted (409). No intake answers are stored anywhere (no table).
+
 ## Booking integrity
 - Exclusion constraint (needs `btree_gist`): no two active appointments for the same `staff_id` with overlapping `tstzrange(start_at, end_at)`.
 - Unique `(organization_id, idempotency_key)` for create requests.
@@ -76,6 +81,9 @@ Customer data export and deletion, conversation retention period, audit log rete
 | Revision | Description | Date |
 |---|---|---|
 | 0001 | Enable `btree_gist` and `vector` extensions (no tables) | 2026-10-24 |
+| 0015 | `staff.specialty_id` (nullable FK to `specialties`, `ON DELETE RESTRICT`, indexed); `staff_qualifications` (staff_id, qualification_id, organization_id; a doctor's qualifications) | 2026-10-31 |
+| 0014 | Data only: seeds the shared (organization_id NULL) specialties, their starter services and the shared qualifications from the frozen snapshot `app/seed/specialties_v1.py` | 2026-10-31 |
+| 0013 | `qualifications` (organization_id NULL = shared, name, field), `specialties` (organization_id NULL = shared, name, slug, keywords, symptoms, wording_notes, intake_questions, is_active), `specialty_starter_services` (specialty_id, name, description, duration_minutes). Names are unique per clinic and among shared rows, case-insensitively | 2026-10-31 |
 | 0012 | `organization_mail_settings` (one row per clinic: provider, SMTP server, login, encrypted password, from address, last test status) | 2026-10-30 |
 | 0011 | `appointment_reminders` (one claimed row per appointment, kind, recipient and start time; unique) | 2026-10-30 |
 | 0005 | `receptionist_configs`, `conversations`, `messages`; `appointments.conversation_id` | 2026-10-24 |
