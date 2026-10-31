@@ -50,6 +50,8 @@ export function TalkHero({ slug }: { slug: string }) {
   const savedRef = useRef(saved);
   const busy = useRef(false);
   const end = useRef<HTMLDivElement>(null); // the scrolling message list
+  const pinned = useRef(true); // the list is at the bottom (or has not been scrolled away)
+  const chatting = saved.lines.length > 0;
 
   useEffect(() => {
     // The saved chat lives in the browser only, so it is restored after mount.
@@ -64,10 +66,24 @@ export function TalkHero({ slug }: { slug: string }) {
   }, [slug]);
 
   useEffect(() => {
-    // Only a new message moves the list, so reading older ones is not interrupted.
+    // A new message moves the list to the bottom; reading older ones is not interrupted otherwise.
     const list = end.current;
     if (list) list.scrollTop = list.scrollHeight;
+    pinned.current = true;
   }, [saved.lines.length]);
+
+  // While the list is at the bottom it stays there when its content grows (a stored thread
+  // settling after load, the greeting arriving), without fighting a reader who scrolled up.
+  useEffect(() => {
+    const list = end.current;
+    const content = list?.firstElementChild;
+    if (!list || !content || !chatting) return;
+    const observer = new ResizeObserver(() => {
+      if (pinned.current) list.scrollTop = list.scrollHeight;
+    });
+    observer.observe(content);
+    return () => observer.disconnect();
+  }, [chatting]);
 
   function update(next: Saved) {
     savedRef.current = next;
@@ -205,8 +221,6 @@ export function TalkHero({ slug }: { slug: string }) {
   const doctors = catalog.data?.doctors ?? [];
   const listening = mode === "listening";
 
-  const chatting = saved.lines.length > 0;
-
   const talkButton = canTalk ? (
     <button
       type="button"
@@ -259,6 +273,11 @@ export function TalkHero({ slug }: { slug: string }) {
       <div
         ref={end}
         role="log"
+        onScroll={(e) => {
+          const el = e.currentTarget;
+          pinned.current =
+            el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+        }}
         aria-live="polite"
         aria-label={`Conversation with ${name}`}
         className="min-h-0 flex-1 overflow-y-auto"

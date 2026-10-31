@@ -407,3 +407,37 @@ for (const [label, size] of [
     await expect(page.getByText("Reply number 9.")).toBeInViewport();
   });
 }
+
+test("a stored long thread opens scrolled to the newest message, also after a reload", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 700 });
+  await fakeSpeech(page, "none");
+  const lines = Array.from({ length: 12 }, (_, i) => ({
+    id: `l${i}`,
+    from: i % 2 === 0 ? "me" : "maya",
+    text:
+      `Stored message ${i + 1}. ` +
+      "Some words to make this line wrap. ".repeat(5),
+  }));
+  await page.addInitScript(
+    ([key, saved]) => {
+      if (!sessionStorage.getItem(key)) sessionStorage.setItem(key, saved);
+    },
+    [
+      `maya:${clinic.slug}`,
+      JSON.stringify({ token: "tok-1", human: false, lines }),
+    ],
+  );
+  for (const visit of ["load", "reload"]) {
+    if (visit === "load") await page.goto(`/book/${clinic.slug}`);
+    else await page.reload();
+    await expect(page.getByText("Stored message 12.")).toBeInViewport();
+    const log = page.getByRole("log");
+    const atBottom = await log.evaluate((el) => ({
+      scrollable: el.scrollHeight > el.clientHeight,
+      bottom: el.scrollHeight - el.scrollTop - el.clientHeight <= 2,
+    }));
+    expect(atBottom).toEqual({ scrollable: true, bottom: true });
+  }
+});
