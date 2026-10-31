@@ -24,6 +24,8 @@ const STATUS: Record<Mode, string> = {
   speaking: "Maya is speaking…",
 };
 
+const BUSY = "Maya is still answering. Try again in a moment.";
+
 const noSubscribe = () => () => {};
 
 export function TalkHero({ slug }: { slug: string }) {
@@ -96,7 +98,7 @@ export function TalkHero({ slug }: { slug: string }) {
     const message = text.trim();
     if (!message) return;
     if (busy.current) {
-      setProblem("Maya is still answering. Try again in a moment.");
+      setProblem(BUSY);
       return;
     }
     busy.current = true;
@@ -153,6 +155,7 @@ export function TalkHero({ slug }: { slug: string }) {
       );
     } finally {
       busy.current = false;
+      setProblem((p) => (p === BUSY ? null : p));
       if (!spoken) setMode("idle");
     }
   }
@@ -166,15 +169,19 @@ export function TalkHero({ slug }: { slug: string }) {
       return;
     }
     stopSpeaking();
+    setMode((m) => (m === "speaking" ? "idle" : m));
     setProblem(null);
-    stopListen.current = startListening(
+    let over = false; // this round of listening already ended (even before start() returned)
+    const round: { stop?: () => void } = {}; // stop is not known yet if start() fails at once
+    round.stop = startListening(
       (text) => void send(text, true),
       (s) => {
         if (s === "listening") {
           setMode("listening");
           return;
         }
-        stopListen.current = null; // this round of listening is over
+        over = true;
+        if (stopListen.current === round.stop) stopListen.current = null;
         if (s === "idle") setMode((m) => (m === "listening" ? "idle" : m));
         else {
           setMode("idle");
@@ -188,9 +195,10 @@ export function TalkHero({ slug }: { slug: string }) {
         }
       },
     );
+    if (!over) stopListen.current = round.stop;
   }
 
-  const name = widget.data?.receptionist_name ?? "Maya";
+  const name = "Maya"; // the page and its Talk button are always Maya; the clinic only sets the greeting
   const greeting = widget.data?.greeting ?? "Hi! How can I help you today?";
   const doctors = catalog.data?.doctors ?? [];
   const listening = mode === "listening";
@@ -256,6 +264,7 @@ export function TalkHero({ slug }: { slug: string }) {
             value={draft}
             onChange={(e) => {
               stopSpeaking();
+              setMode((m) => (m === "speaking" ? "idle" : m));
               setDraft(e.target.value);
             }}
             maxLength={1000}

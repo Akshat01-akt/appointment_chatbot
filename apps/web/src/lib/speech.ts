@@ -63,7 +63,9 @@ export function startListening(
   let silent = false;
   let stopped = false;
 
-  recognition.onstart = () => onState("listening");
+  recognition.onstart = () => {
+    if (!stopped) onState("listening");
+  };
   recognition.onresult = (event) => {
     let text = "";
     for (let i = event.resultIndex; i < event.results.length; i++) {
@@ -72,8 +74,9 @@ export function startListening(
     text = text.trim();
     if (text && !stopped) onResult(text);
   };
+  // Every callback belongs to this instance: once it is stopped, nothing it reports counts.
   recognition.onerror = (event) => {
-    if (event.error === "aborted") return;
+    if (stopped || event.error === "aborted") return;
     if (event.error === "no-speech") {
       silent = true;
       return;
@@ -86,11 +89,12 @@ export function startListening(
     );
   };
   recognition.onend = () => {
-    if (!failed) onState(silent ? "silent" : "idle");
+    if (!failed && !stopped) onState(silent ? "silent" : "idle");
   };
   try {
     recognition.start();
   } catch {
+    stopped = true;
     onState("error");
   }
   return () => {

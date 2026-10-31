@@ -43,7 +43,7 @@ async function stubChat(page: Page, reply = REPLY) {
 /** A browser with a scripted microphone and a speaker that records what it is asked to say. */
 async function fakeSpeech(
   page: Page,
-  mode: "phrase" | "denied" | "silent" | "none",
+  mode: "phrase" | "denied" | "silent" | "manual" | "none",
   phrase = "I have a skin rash",
 ) {
   await page.addInitScript(
@@ -67,7 +67,16 @@ async function fakeSpeech(
         onresult: ((e: unknown) => void) | null = null;
         onerror: ((e: unknown) => void) | null = null;
         onend: (() => void) | null = null;
+        aborted = false;
+        constructor() {
+          (w.__recs as unknown[]).push(this);
+        }
         start() {
+          if (w.__failNext) {
+            w.__failNext = false;
+            throw new Error("start failed");
+          }
+          if (mode === "manual") return; // the test fires the events itself
           setTimeout(() => {
             this.onstart?.();
             if (mode === "denied" || mode === "silent") {
@@ -90,9 +99,11 @@ async function fakeSpeech(
           this.onend?.();
         }
         abort() {
-          this.onend?.();
+          this.aborted = true;
+          if (mode !== "manual") this.onend?.();
         }
       }
+      w.__recs = [] as unknown[];
       w.SpeechRecognition = FakeRecognition;
       w.webkitSpeechRecognition = FakeRecognition;
       w.__spoken = [] as string[];
@@ -220,4 +231,122 @@ test("hearing nothing shows a hint and typing still works", async ({
   await page.getByRole("button", { name: /Talk to Maya/ }).click();
   await expect(page.getByText(/did not hear anything/)).toBeVisible();
   await expect(page.getByLabel("or type here")).toBeEnabled();
+});
+
+type Rec = { aborted: boolean; onstart: () => void; onend: () => void };
+const recs = (page: Page) =>
+  page.evaluate(
+    () => (window as unknown as { __recs: unknown[] }).__recs.length,
+  );
+const fire = (page: Page, i: number, event: "onstart" | "onend") =>
+  page.evaluate(
+    ([i, event]) =>
+      (window as unknown as { __recs: Rec[] }).__recs[i as number][
+        event as "onstart"
+      ](),
+    [i, event] as const,
+  );
+const result = (page: Page, i: number, text: string) =>
+  page.evaluate(
+    ([i, text]) => {
+      const rec = (
+        window as unknown as { __recs: { onresult: (e: unknown) => void }[] }
+      ).__recs[i as number];
+      const alt = { transcript: text, confidence: 1 };
+      rec.onresult({
+        resultIndex: 0,
+        results: Object.assign([Object.assign([alt], { isFinal: true })], {
+          length: 1,
+        }),
+      });
+    },
+    [i, text] as const,
+  );
+const aborted = (page: Page, i: number) =>
+  page.evaluate(
+    (i) => (window as unknown as { __recs: Rec[] }).__recs[i].aborted,
+    i,
+  );
+
+test("a stale end from a stopped listener does not break the next one", async ({
+  page,
+}) => {
+  await fakeSpeech(page, "manual");
+  await page.goto(`/book/${clinic.slug}`);
+  const talk = page.getByRole("button", { name: /Talk to Maya|Listening/ });
+  await talk.click();
+  await fire(page, 0, "onstart");
+  await expect(talk).toHaveAttribute("aria-pressed", "true");
+  await talk.click(); // stop
+  await expect(talk).toHaveAttribute("aria-pressed", "false");
+  await talk.click(); // start again before the first instance's end arrives
+  await fire(page, 1, "onstart");
+  await expect(talk).toHaveAttribute("aria-pressed", "true");
+  await fire(page, 0, "onend"); // the stale end
+  await expect(talk).toHaveAttribute("aria-pressed", "true");
+  await talk.click(); // the new instance's stop still works
+  expect(await aborted(page, 1)).toBe(true);
+  await expect(talk).toHaveAttribute("aria-pressed", "false");
+});
+
+test("a failed start leaves no stop handle behind", async ({ page }) => {
+  await fakeSpeech(page, "manual");
+  await page.addInitScript(
+    () => ((window as unknown as { __failNext: boolean }).__failNext = true),
+  );
+  await page.goto(`/book/${clinic.slug}`);
+  const talk = page.getByRole("button", { name: /Talk to Maya|Listening/ });
+  await talk.click();
+  await expect(page.getByText(/Voice isn.t working/)).toBeVisible();
+  await talk.click(); // one tap starts normally
+  await fire(page, 1, "onstart");
+  await expect(talk).toHaveAttribute("aria-pressed", "true");
+});
+
+test("a second tap before the microphone starts stops it instead of starting another", async ({
+  page,
+}) => {
+  await fakeSpeech(page, "manual");
+  await page.goto(`/book/${clinic.slug}`);
+  const talk = page.getByRole("button", { name: /Talk to Maya|Listening/ });
+  await talk.click();
+  await talk.click();
+  expect(await recs(page)).toBe(1);
+  expect(await aborted(page, 0)).toBe(true);
+});
+
+test("typing while Maya is speaking ends the speaking status", async ({
+  page,
+}) => {
+  await fakeSpeech(page, "phrase");
+  await stubChat(page);
+  await page.goto(`/book/${clinic.slug}`);
+  await page.getByRole("button", { name: /Talk to Maya/ }).click();
+  await expect(
+    page.getByRole("status").filter({ hasText: "Maya is speaking" }),
+  ).toBeVisible();
+  await page.getByLabel("or type here").fill("x");
+  await expect(page.getByText("Maya is speaking")).toHaveCount(0);
+});
+
+test("a voice result while a reply is in flight shows a hint, keeps the draft, and clears when the reply arrives", async ({
+  page,
+}) => {
+  await fakeSpeech(page, "manual");
+  await page.route("**/public/*/chat", async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    await route.fulfill({
+      json: { reply: REPLY, conversation_token: "tok-1", status: "ai" },
+    });
+  });
+  await page.goto(`/book/${clinic.slug}`);
+  await page.getByRole("button", { name: /Talk to Maya/ }).click();
+  await fire(page, 0, "onstart");
+  await result(page, 0, "first");
+  await page.getByLabel("or type here").fill("typed draft");
+  await result(page, 0, "second");
+  await expect(page.getByText("Maya is still answering")).toBeVisible();
+  await expect(page.getByLabel("or type here")).toHaveValue("typed draft");
+  await expect(page.getByText(REPLY)).toBeVisible();
+  await expect(page.getByText("Maya is still answering")).toHaveCount(0);
 });
