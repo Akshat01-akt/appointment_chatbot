@@ -27,11 +27,12 @@ async def _insert_specialty(name: str, org_id: str | None) -> str:
     return sid
 
 
-async def _org_id(client: AsyncClient) -> str:
+async def _org_id(name: str) -> str:
     async with get_engine().connect() as conn:
-        rows = (await conn.execute(text("SELECT id FROM organizations"))).all()
-    assert rows
-    return str(rows[-1][0])
+        found = await conn.execute(
+            text("SELECT id FROM organizations WHERE name = :n"), {"n": name}
+        )
+    return str(found.scalar_one())
 
 
 async def test_tables_exist_after_migration(client: AsyncClient) -> None:
@@ -43,14 +44,14 @@ async def test_tables_exist_after_migration(client: AsyncClient) -> None:
 
 async def test_specialties_shared_only_and_private_isolated(client: AsyncClient) -> None:
     await register(client, "a@example.com", "Alpha")
-    org_a = await _org_id(client)
+    org_a = await _org_id("Alpha")
     await _insert_specialty("Dermatology", None)
     other = (await client.get("/api/v1/masters/specialties")).json()
     assert [s["name"] for s in other] == ["Dermatology"]
     assert [x["name"] for x in other[0]["starter_services"]] == ["Consultation"]
 
     await register(client, "b@example.com", "Beta")  # logs in as B (cookie jar replaced)
-    org_b = await _org_id(client)
+    org_b = await _org_id("Beta")
     assert org_a != org_b
     await _insert_specialty("Secret B", org_b)
     names_b = [s["name"] for s in (await client.get("/api/v1/masters/specialties")).json()]
