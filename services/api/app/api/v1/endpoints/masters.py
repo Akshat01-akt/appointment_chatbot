@@ -1,11 +1,25 @@
-from fastapi import APIRouter, Depends
+import re
+import uuid
+
+from fastapi import APIRouter, Depends, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.permissions import Role
+from app.core.errors import AppError
+from app.core.permissions import Permission, Role
 from app.db.session import get_session
-from app.dependencies.auth import TenantContext, get_tenant_context
+from app.dependencies.auth import TenantContext, get_tenant_context, require_permission
+from app.models.masters import Qualification, Specialty, SpecialtyStarterService
 from app.repositories.masters import MasterRepository
-from app.schemas.masters import QualificationOut, RoleOut, SpecialtyOut, StarterServiceOut
+from app.schemas.masters import (
+    QualificationCreate,
+    QualificationOut,
+    RoleOut,
+    SpecialtyCreate,
+    SpecialtyOut,
+    SpecialtyUpdate,
+    StarterServiceIn,
+    StarterServiceOut,
+)
 
 router = APIRouter(prefix="/masters", tags=["masters"])
 
@@ -50,3 +64,130 @@ async def list_qualifications(
 @router.get("/roles")
 async def list_roles(_: TenantContext = Depends(get_tenant_context)) -> list[RoleOut]:
     return [RoleOut(value=r.value, label=label) for r, label in _ROLE_LABELS.items()]
+
+
+def _slug(name: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:100] or "custom"
+
+
+def _starters(
+    specialty_id: uuid.UUID, services: list[StarterServiceIn]
+) -> list[SpecialtyStarterService]:
+    return [SpecialtyStarterService(specialty_id=specialty_id, **s.model_dump()) for s in services]
+
+
+def _name_conflict() -> AppError:
+    return AppError(409, "name_taken", "That name is already in use.")
+
+
+async def _own_specialty(
+    repo: MasterRepository, ctx: TenantContext, specialty_id: uuid.UUID
+) -> Specialty:
+    specialty = await repo.get_specialty(ctx.org_id, specialty_id)
+    if specialty is None:
+        raise AppError(404, "not_found", "Specialty not found.")
+    if specialty.organization_id is None:
+        raise AppError(403, "forbidden", "Shared specialties cannot be changed.")
+    return specialty
+
+
+async def _specialty_out(repo: MasterRepository, specialty: Specialty) -> SpecialtyOut:
+    out = SpecialtyOut.model_validate(specialty)
+    out.starter_services = [
+        StarterServiceOut.model_validate(x) for x in await repo.starter_services_for([specialty.id])
+    ]
+    return out
+
+
+@router.post("/specialties", status_code=status.HTTP_201_CREATED)
+async def create_specialty(
+    data: SpecialtyCreate,
+    ctx: TenantContext = Depends(require_permission(Permission.MASTERS_WRITE)),
+    db: AsyncSession = Depends(get_session),
+) -> SpecialtyOut:
+    repo = MasterRepository(db)
+    if await repo.name_taken(Specialty, ctx.org_id, data.name):
+        raise _name_conflict()
+    specialty = Specialty(
+        organization_id=ctx.org_id,
+        slug=_slug(data.name),
+        **data.model_dump(exclude={"starter_services"}),
+    )
+    await repo.add(specialty)
+    await repo.replace_starter_services(
+        specialty.id, _starters(specialty.id, data.starter_services)
+    )
+    await db.commit()
+    return await _specialty_out(repo, specialty)
+
+
+@router.patch("/specialties/{specialty_id}")
+async def update_specialty(
+    specialty_id: uuid.UUID,
+    data: SpecialtyUpdate,
+    ctx: TenantContext = Depends(require_permission(Permission.MASTERS_WRITE)),
+    db: AsyncSession = Depends(get_session),
+) -> SpecialtyOut:
+    repo = MasterRepository(db)
+    specialty = await _own_specialty(repo, ctx, specialty_id)
+    changes = data.model_dump(exclude_unset=True, exclude={"starter_services"})
+    changes = {k: v for k, v in changes.items() if v is not None or k == "wording_notes"}
+    if "name" in changes and await repo.name_taken(
+        Specialty, ctx.org_id, changes["name"], exclude_id=specialty.id
+    ):
+        raise _name_conflict()
+    for field, value in changes.items():
+        setattr(specialty, field, value)
+    if "name" in changes:
+        specialty.slug = _slug(changes["name"])
+    if data.starter_services is not None:
+        await repo.replace_starter_services(
+            specialty.id, _starters(specialty.id, data.starter_services)
+        )
+    await db.commit()
+    return await _specialty_out(repo, specialty)
+
+
+@router.delete("/specialties/{specialty_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_specialty(
+    specialty_id: uuid.UUID,
+    ctx: TenantContext = Depends(require_permission(Permission.MASTERS_WRITE)),
+    db: AsyncSession = Depends(get_session),
+) -> None:
+    repo = MasterRepository(db)
+    specialty = await _own_specialty(repo, ctx, specialty_id)
+    if await repo.specialty_in_use(specialty.id):
+        raise AppError(409, "in_use", "A doctor still uses this specialty.")
+    await repo.delete_row(specialty)
+    await db.commit()
+
+
+@router.post("/qualifications", status_code=status.HTTP_201_CREATED)
+async def create_qualification(
+    data: QualificationCreate,
+    ctx: TenantContext = Depends(require_permission(Permission.MASTERS_WRITE)),
+    db: AsyncSession = Depends(get_session),
+) -> QualificationOut:
+    repo = MasterRepository(db)
+    if await repo.name_taken(Qualification, ctx.org_id, data.name):
+        raise _name_conflict()
+    qualification = Qualification(organization_id=ctx.org_id, **data.model_dump())
+    await repo.add(qualification)
+    await db.commit()
+    return QualificationOut.model_validate(qualification)
+
+
+@router.delete("/qualifications/{qualification_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_qualification(
+    qualification_id: uuid.UUID,
+    ctx: TenantContext = Depends(require_permission(Permission.MASTERS_WRITE)),
+    db: AsyncSession = Depends(get_session),
+) -> None:
+    repo = MasterRepository(db)
+    qualification = await repo.get_qualification(ctx.org_id, qualification_id)
+    if qualification is None:
+        raise AppError(404, "not_found", "Qualification not found.")
+    if qualification.organization_id is None:
+        raise AppError(403, "forbidden", "Shared qualifications cannot be changed.")
+    await repo.delete_row(qualification)
+    await db.commit()

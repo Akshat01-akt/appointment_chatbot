@@ -32,6 +32,7 @@ class Permission(StrEnum):
     ACCESS_MANAGE = "access:manage"  # links, grants, branch assignments, role changes
     AUDIT_READ = "audit:read"
     STAFF_WRITE_OWN = "staff:write_own"
+    MASTERS_WRITE = "masters:write"  # a clinic's own specialties and qualifications
 
 
 _ALL = frozenset(Permission)
