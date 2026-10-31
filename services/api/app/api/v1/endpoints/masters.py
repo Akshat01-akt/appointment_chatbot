@@ -99,6 +99,26 @@ async def _name_unique(db: AsyncSession) -> AsyncIterator[None]:
         raise _name_conflict() from exc
 
 
+_IN_USE_KEYS = (
+    "fk_staff_specialty_id_specialties",
+    "fk_staff_qualifications_qualification_id_qualifications",
+)
+
+
+async def _delete_unless_in_use(
+    db: AsyncSession, repo: MasterRepository, row: Specialty | Qualification
+) -> None:
+    """Delete, turning a lost race against a doctor taking the row into the in-use 409."""
+    try:
+        await repo.delete_row(row)
+        await db.commit()
+    except IntegrityError as exc:
+        if not any(key in str(exc.orig) for key in _IN_USE_KEYS):
+            raise
+        await db.rollback()
+        raise AppError(409, "in_use", "A doctor still uses this.") from exc
+
+
 async def _own_specialty(
     repo: MasterRepository, ctx: TenantContext, specialty_id: uuid.UUID
 ) -> Specialty:
@@ -180,8 +200,7 @@ async def delete_specialty(
     specialty = await _own_specialty(repo, ctx, specialty_id)
     if await repo.specialty_in_use(specialty.id):
         raise AppError(409, "in_use", "A doctor still uses this specialty.")
-    await repo.delete_row(specialty)
-    await db.commit()
+    await _delete_unless_in_use(db, repo, specialty)
 
 
 @router.post("/qualifications", status_code=status.HTTP_201_CREATED)
@@ -214,5 +233,4 @@ async def delete_qualification(
         raise AppError(403, "forbidden", "Shared qualifications cannot be changed.")
     if await repo.qualification_in_use(qualification.id):
         raise AppError(409, "in_use", "A doctor still holds this qualification.")
-    await repo.delete_row(qualification)
-    await db.commit()
+    await _delete_unless_in_use(db, repo, qualification)

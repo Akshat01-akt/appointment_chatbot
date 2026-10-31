@@ -33,7 +33,12 @@ def upgrade() -> None:
         sa.Column("qualification_id", sa.UUID(), nullable=False),
         sa.Column("organization_id", sa.UUID(), nullable=False),
         sa.ForeignKeyConstraint(["organization_id"], ["organizations.id"], ondelete="CASCADE"),
-        sa.ForeignKeyConstraint(["qualification_id"], ["qualifications.id"], ondelete="RESTRICT"),
+        sa.ForeignKeyConstraint(
+            ["qualification_id"],
+            ["qualifications.id"],
+            name="fk_staff_qualifications_qualification_id_qualifications",
+            ondelete="RESTRICT",
+        ),
         sa.ForeignKeyConstraint(["staff_id"], ["staff.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("staff_id", "qualification_id"),
     )

@@ -2,6 +2,7 @@ import asyncio
 import uuid
 from typing import Any
 
+import pytest
 from httpx import AsyncClient
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -10,7 +11,9 @@ from app.db.session import get_engine
 from app.repositories.masters import MasterRepository
 from tests.api.test_masters_seed import _alembic
 from tests.dental_clinic import build_dental_clinic
-from tests.helpers import ClientFactory, register
+from tests.helpers import ClientFactory, Outbox, register
+from tests.security.test_access_scope_http import _clinic
+from tests.security.test_rbac_and_invitations import _join
 
 SP = "/api/v1/masters/specialties"
 QU = "/api/v1/masters/qualifications"
@@ -119,7 +122,8 @@ async def test_copy_twice_creates_no_duplicates(client: AsyncClient) -> None:
     await client.post("/api/v1/services", json={"name": "sleep study", "duration_minutes": 5})
     again = await client.post(f"{STAFF}/{doc['id']}/starter-services")
     assert again.status_code == 201
-    assert again.json() == []
+    assert again.json() == []  # nothing new created, nothing doubly linked
+    assert len((await client.get(f"{STAFF}/{doc['id']}")).json()["service_ids"]) == 2
     assert len((await client.get("/api/v1/services")).json()) == 3
 
 
@@ -220,3 +224,88 @@ async def test_migration_0015_round_trip(client: AsyncClient) -> None:
         assert (
             await conn.execute(text("SELECT to_regclass('public.staff_qualifications')"))
         ).scalar_one() is not None
+
+
+async def test_second_doctor_is_linked_to_the_existing_services(client: AsyncClient) -> None:
+    await register(client, "a@example.com", "Alpha")
+    sid = await _specialty(client)
+    first = await _doctor(client, name="Dr One", specialty_id=sid)
+    second = await _doctor(client, name="Dr Two", specialty_id=sid)
+    await client.post(f"{STAFF}/{first['id']}/starter-services")
+    r = await client.post(f"{STAFF}/{second['id']}/starter-services")
+    assert r.status_code == 201
+    assert r.json() == []
+    services = (await client.get("/api/v1/services")).json()
+    assert sorted(s["name"] for s in services) == ["Follow-up", "Sleep Study"]
+    ids = sorted(s["id"] for s in services)
+    for doc in (first, second):
+        assert sorted((await client.get(f"{STAFF}/{doc['id']}")).json()["service_ids"]) == ids
+
+
+async def test_concurrent_copies_do_not_duplicate_services(client: AsyncClient) -> None:
+    await register(client, "a@example.com", "Alpha")
+    sid = await _specialty(client)
+    docs = [await _doctor(client, name=f"Dr {i}", specialty_id=sid) for i in range(3)]
+    results = await asyncio.gather(
+        *[client.post(f"{STAFF}/{d['id']}/starter-services") for d in docs for _ in range(2)]
+    )
+    assert {r.status_code for r in results} == {201}
+    names = [s["name"] for s in (await client.get("/api/v1/services")).json()]
+    assert sorted(names) == ["Follow-up", "Sleep Study"]
+    for d in docs:
+        assert len((await client.get(f"{STAFF}/{d['id']}")).json()["service_ids"]) == 2
+
+
+async def test_copy_needs_the_services_permission(
+    client_factory: ClientFactory, outbox: Outbox
+) -> None:
+    c = await _clinic(client_factory, outbox)
+    sid = await _specialty(c.owner)
+    assert (
+        await c.owner.patch(f"{STAFF}/{c.doc['a']}", json={"specialty_id": sid})
+    ).status_code == 200
+    assert (
+        await c.owner.patch(f"{STAFF}/{c.doc['c']}", json={"specialty_id": sid})
+    ).status_code == 200
+    # A branch admin may write staff but not services, so cannot create clinic-wide services,
+    # whether the doctor is inside or outside their branch.
+    admin = await c.member("branch_admin", "ba")
+    await c.set_access("ba", location_ids=[c.main])
+    for key in ("a", "c"):
+        r = await admin.post(f"{STAFF}/{c.doc[key]}/starter-services")
+        assert r.status_code == 403, r.text
+    receptionist = await c.member("receptionist", "rc")
+    assert (await receptionist.post(f"{STAFF}/{c.doc['a']}/starter-services")).status_code == 403
+    names = [s["name"] for s in (await c.owner.get("/api/v1/services")).json()]
+    assert names == ["Consult"]
+    # Owner and clinic admin succeed.
+    assert (await c.owner.post(f"{STAFF}/{c.doc['a']}/starter-services")).status_code == 201
+    ca = await _join(c.make, c.outbox, c.owner, "ca@example.com", "clinic_admin")
+    assert (await ca.post(f"{STAFF}/{c.doc['c']}/starter-services")).status_code == 201
+
+
+async def test_delete_race_maps_foreign_key_error_to_409(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def never(self: MasterRepository, row_id: uuid.UUID) -> bool:
+        return False
+
+    await register(client, "a@example.com", "Alpha")
+    sid, qid = await _specialty(client), await _qualification(client)
+    await _doctor(client, specialty_id=sid, qualification_ids=[qid])
+    monkeypatch.setattr(MasterRepository, "specialty_in_use", never)
+    monkeypatch.setattr(MasterRepository, "qualification_in_use", never)
+    assert (await client.delete(f"{SP}/{sid}")).status_code == 409
+    assert (await client.delete(f"{QU}/{qid}")).status_code == 409
+    assert sid in [s["id"] for s in (await client.get(SP)).json()]
+    assert qid in [q["id"] for q in (await client.get(QU)).json()]
+
+
+async def test_deleting_a_doctor_removes_their_qualification_rows(client: AsyncClient) -> None:
+    await register(client, "a@example.com", "Alpha")
+    qid = await _qualification(client)
+    doc = await _doctor(client, qualification_ids=[qid])
+    assert (await client.delete(f"{STAFF}/{doc['id']}")).status_code == 204
+    async with get_engine().connect() as conn:
+        left = await conn.execute(text("SELECT count(*) FROM staff_qualifications"))
+    assert left.scalar_one() == 0

@@ -26,7 +26,7 @@ from app.schemas.scheduling import (
     StaffUpdate,
 )
 from app.services.access import keeps_outside, visible_staff
-from app.services.appointments import lock_staff
+from app.services.appointments import advisory_lock, lock_staff
 
 router = APIRouter(prefix="/staff", tags=["staff"])
 
@@ -184,31 +184,38 @@ async def update_staff(
     return await _out(db, ctx, staff)
 
 
-@router.post("/{staff_id}/starter-services", status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/{staff_id}/starter-services",
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_permission(Permission.SERVICES_WRITE))],
+)
 async def copy_starter_services(
     staff_id: uuid.UUID,
     ctx: TenantContext = Depends(require_permission(Permission.STAFF_WRITE)),
     db: AsyncSession = Depends(get_session),
 ) -> list[ServiceOut]:
-    """Copy the doctor's specialty starter services into this clinic as ordinary services.
+    """Give the doctor their specialty's starter services, copied by content.
 
-    Copies by content, so later edits to the specialty never touch the copies. Names the
-    clinic already has are skipped.
+    A clinic service with the same name (any case) is attached to the doctor instead of being
+    duplicated; only missing ones are created. Returns the services created. Later edits to the
+    specialty never touch the copies. Serialised per clinic so concurrent calls cannot duplicate.
     """
     staff = await _staff(ctx, db, staff_id)
     if staff.specialty_id is None:
         raise AppError(422, "no_specialty", "Choose a specialty for this doctor first.")
+    await advisory_lock(db, ctx.org_id, "starter_services", "")
     starters = await MasterRepository(db).starter_services_for([staff.specialty_id])
     services = ServiceRepository(db)
-    taken = await services.names_lower(ctx.org_id)
+    repo = StaffRepository(db)
+    by_name = {s.name.strip().lower(): s for s in await services.list_all(ctx.org_id)}
+    linked = set((await repo.service_ids(ctx.org_id, [staff.id]))[staff.id])
     created: list[Service] = []
+    attach: list[uuid.UUID] = []
     for starter in starters:
         key = starter.name.strip().lower()
-        if key in taken:
-            continue
-        taken.add(key)
-        created.append(
-            await services.add(
+        existing = by_name.get(key)
+        if existing is None:
+            existing = await services.add(
                 Service(
                     organization_id=ctx.org_id,
                     name=starter.name,
@@ -216,8 +223,14 @@ async def copy_starter_services(
                     duration_minutes=starter.duration_minutes,
                 )
             )
-        )
-    await StaffRepository(db).add_services(ctx.org_id, staff.id, [s.id for s in created])
+            by_name[key] = existing
+            created.append(existing)
+        elif not existing.is_active:
+            continue
+        if existing.id not in linked:
+            linked.add(existing.id)
+            attach.append(existing.id)
+    await repo.add_services(ctx.org_id, staff.id, attach)
     await db.commit()
     return [ServiceOut.model_validate(s) for s in created]
 

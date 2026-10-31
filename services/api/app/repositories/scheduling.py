@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.location import Location
@@ -40,12 +40,6 @@ class ServiceRepository:
             select(Service.id).where(Service.organization_id == org_id, Service.id.in_(ids))
         )
         return len(result.scalars().all())
-
-    async def names_lower(self, org_id: uuid.UUID) -> set[str]:
-        result = await self.db.execute(
-            select(func.lower(func.trim(Service.name))).where(Service.organization_id == org_id)
-        )
-        return set(result.scalars())
 
     async def add(self, service: Service) -> Service:
         self.db.add(service)
