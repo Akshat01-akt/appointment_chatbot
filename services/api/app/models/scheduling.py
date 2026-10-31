@@ -52,6 +52,25 @@ class Staff(IdTimestampMixin, Base):
     title: Mapped[str | None] = mapped_column(String(200))
     email: Mapped[str | None] = mapped_column(String(320))
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    specialty_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("specialties.id", ondelete="RESTRICT"), index=True
+    )
+
+
+class StaffQualification(Base):
+    """Which qualifications a staff member holds."""
+
+    __tablename__ = "staff_qualifications"
+    staff_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("staff.id", ondelete="CASCADE"), primary_key=True
+    )
+    qualification_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("qualifications.id", ondelete="RESTRICT"),
+        primary_key=True,
+        index=True,
+    )
+    organization_id: Mapped[uuid.UUID] = _org_fk()
 
 
 class StaffService(Base):

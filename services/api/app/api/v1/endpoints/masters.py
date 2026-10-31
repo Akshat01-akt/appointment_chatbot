@@ -212,5 +212,7 @@ async def delete_qualification(
         raise AppError(404, "not_found", "Qualification not found.")
     if qualification.organization_id is None:
         raise AppError(403, "forbidden", "Shared qualifications cannot be changed.")
+    if await repo.qualification_in_use(qualification.id):
+        raise AppError(409, "in_use", "A doctor still holds this qualification.")
     await repo.delete_row(qualification)
     await db.commit()

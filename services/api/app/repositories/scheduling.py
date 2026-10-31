@@ -1,16 +1,18 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.location import Location
+from app.models.masters import Qualification, Specialty
 from app.models.scheduling import (
     AvailabilityException,
     Service,
     Staff,
     StaffAvailability,
     StaffLocation,
+    StaffQualification,
     StaffService,
 )
 
@@ -38,6 +40,12 @@ class ServiceRepository:
             select(Service.id).where(Service.organization_id == org_id, Service.id.in_(ids))
         )
         return len(result.scalars().all())
+
+    async def names_lower(self, org_id: uuid.UUID) -> set[str]:
+        result = await self.db.execute(
+            select(func.lower(func.trim(Service.name))).where(Service.organization_id == org_id)
+        )
+        return set(result.scalars())
 
     async def add(self, service: Service) -> Service:
         self.db.add(service)
@@ -106,6 +114,69 @@ class StaffRepository:
                 StaffService(organization_id=org_id, staff_id=staff_id, service_id=service_id)
             )
         await self.db.flush()
+
+    async def add_services(
+        self, org_id: uuid.UUID, staff_id: uuid.UUID, service_ids: list[uuid.UUID]
+    ) -> None:
+        for service_id in service_ids:
+            self.db.add(
+                StaffService(organization_id=org_id, staff_id=staff_id, service_id=service_id)
+            )
+        await self.db.flush()
+
+    async def qualification_ids(
+        self, org_id: uuid.UUID, staff_ids: list[uuid.UUID]
+    ) -> dict[uuid.UUID, list[uuid.UUID]]:
+        result = await self.db.execute(
+            select(StaffQualification.staff_id, StaffQualification.qualification_id).where(
+                StaffQualification.organization_id == org_id,
+                StaffQualification.staff_id.in_(staff_ids),
+            )
+        )
+        mapping: dict[uuid.UUID, list[uuid.UUID]] = {sid: [] for sid in staff_ids}
+        for staff_id, qualification_id in result.all():
+            mapping[staff_id].append(qualification_id)
+        return mapping
+
+    async def set_qualifications(
+        self, org_id: uuid.UUID, staff_id: uuid.UUID, qualification_ids: list[uuid.UUID]
+    ) -> None:
+        await self.db.execute(
+            delete(StaffQualification).where(
+                StaffQualification.organization_id == org_id,
+                StaffQualification.staff_id == staff_id,
+            )
+        )
+        for qualification_id in dict.fromkeys(qualification_ids):
+            self.db.add(
+                StaffQualification(
+                    organization_id=org_id, staff_id=staff_id, qualification_id=qualification_id
+                )
+            )
+        await self.db.flush()
+
+    async def specialty_names(self, specialty_ids: list[uuid.UUID]) -> dict[uuid.UUID, str]:
+        result = await self.db.execute(
+            select(Specialty.id, Specialty.name).where(Specialty.id.in_(specialty_ids))
+        )
+        return {sid: name for sid, name in result.all()}
+
+    async def qualification_names(
+        self, org_id: uuid.UUID, staff_ids: list[uuid.UUID]
+    ) -> dict[uuid.UUID, list[str]]:
+        result = await self.db.execute(
+            select(StaffQualification.staff_id, Qualification.name)
+            .join(Qualification, Qualification.id == StaffQualification.qualification_id)
+            .where(
+                StaffQualification.organization_id == org_id,
+                StaffQualification.staff_id.in_(staff_ids),
+            )
+            .order_by(Qualification.name)
+        )
+        mapping: dict[uuid.UUID, list[str]] = {sid: [] for sid in staff_ids}
+        for staff_id, name in result.all():
+            mapping[staff_id].append(name)
+        return mapping
 
     async def location_ids(self, org_id: uuid.UUID, staff_id: uuid.UUID) -> list[uuid.UUID]:
         result = await self.db.execute(

@@ -62,6 +62,10 @@ async def catalog(slug: str, db: AsyncSession = Depends(get_session)) -> Catalog
     staff = [m for m in await StaffRepository(db).list_all(org.id) if m.is_active]
     ids = [m.id for m in staff]
     offered = await StaffRepository(db).service_ids(org.id, ids)
+    specialties = await StaffRepository(db).specialty_names(
+        [m.specialty_id for m in staff if m.specialty_id is not None]
+    )
+    qualifications = await StaffRepository(db).qualification_names(org.id, ids)
     rules = await AvailabilityRepository(db).rules(org.id, ids, active_branches_only=True)
     days: dict[uuid.UUID, set[int]] = {}
     for rule in rules:
@@ -85,6 +89,8 @@ async def catalog(slug: str, db: AsyncSession = Depends(get_session)) -> Catalog
                 id=m.id,
                 name=m.name,
                 title=m.title,
+                specialty=specialties.get(m.specialty_id) if m.specialty_id else None,
+                qualifications=qualifications.get(m.id, []),
                 service_ids=sorted(i for i in offered.get(m.id, []) if i in active),
                 working_weekdays=sorted(days.get(m.id, set())),
             )

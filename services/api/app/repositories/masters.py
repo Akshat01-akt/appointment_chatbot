@@ -4,6 +4,7 @@ from sqlalchemy import delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.masters import Qualification, Specialty, SpecialtyStarterService
+from app.models.scheduling import Staff, StaffQualification
 
 
 class MasterRepository:
@@ -98,12 +99,20 @@ class MasterRepository:
         await self.db.flush()
 
     async def specialty_in_use(self, specialty_id: uuid.UUID) -> bool:
-        """Whether any doctor uses this specialty.
+        """Whether any doctor uses this specialty."""
+        result = await self.db.execute(
+            select(Staff.id).where(Staff.specialty_id == specialty_id).limit(1)
+        )
+        return result.first() is not None
 
-        Always False until staff gains a specialty_id column (Task 4), which must
-        replace this body with a real query.
-        """
-        return False
+    async def qualification_in_use(self, qualification_id: uuid.UUID) -> bool:
+        """Whether any doctor holds this qualification."""
+        result = await self.db.execute(
+            select(StaffQualification.staff_id)
+            .where(StaffQualification.qualification_id == qualification_id)
+            .limit(1)
+        )
+        return result.first() is not None
 
     async def delete_row(self, row: Specialty | Qualification) -> None:
         await self.db.delete(row)

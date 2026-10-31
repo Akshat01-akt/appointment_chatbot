@@ -3,7 +3,6 @@ import uuid
 import pytest
 from httpx import AsyncClient
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.session import get_engine
 from tests.helpers import ClientFactory, Outbox, make_salon, register, verify_email
@@ -124,7 +123,7 @@ async def test_delete_private_specialty(client: AsyncClient) -> None:
 async def test_delete_in_use_specialty_returns_409(
     client: AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # staff.specialty_id arrives in Task 4, which must make specialty_in_use real.
+    # Forces the 409 path; the real query is covered end to end in test_staff_specialty.py.
     from app.repositories.masters import MasterRepository
 
     async def in_use(self: MasterRepository, specialty_id: uuid.UUID) -> bool:
@@ -135,13 +134,6 @@ async def test_delete_in_use_specialty_returns_409(
     monkeypatch.setattr(MasterRepository, "specialty_in_use", in_use)
     assert (await client.delete(f"{SP}/{sid}")).status_code == 409
     assert "Mine" in [s["name"] for s in (await client.get(SP)).json()]
-
-
-async def test_specialty_in_use_contract(client: AsyncClient) -> None:
-    from app.repositories.masters import MasterRepository
-
-    async with AsyncSession(get_engine()) as db:
-        assert await MasterRepository(db).specialty_in_use(uuid.uuid4()) is False
 
 
 async def test_qualifications_create_collide_delete(client_factory: ClientFactory) -> None:

@@ -9,15 +9,17 @@ from app.core.errors import AppError
 from app.core.permissions import Permission, has_permission
 from app.db.session import get_session
 from app.dependencies.auth import TenantContext, require_permission
-from app.models.scheduling import AvailabilityException, Staff, StaffAvailability
+from app.models.scheduling import AvailabilityException, Service, Staff, StaffAvailability
 from app.repositories.appointments import AppointmentRepository
 from app.repositories.locations import LocationRepository
+from app.repositories.masters import MasterRepository
 from app.repositories.scheduling import AvailabilityRepository, ServiceRepository, StaffRepository
 from app.schemas.scheduling import (
     AvailabilityRule,
     AvailabilityRules,
     ExceptionCreate,
     ExceptionOut,
+    ServiceOut,
     StaffCreate,
     StaffLocationIds,
     StaffOut,
@@ -59,8 +61,24 @@ async def _check_services(ctx: TenantContext, db: AsyncSession, ids: list[uuid.U
         raise AppError(422, "unknown_service", "One or more services do not exist.")
 
 
+async def _check_masters(
+    ctx: TenantContext,
+    db: AsyncSession,
+    specialty_id: uuid.UUID | None,
+    qualification_ids: list[uuid.UUID],
+) -> None:
+    """Specialty and qualifications must be shared rows or this clinic's own."""
+    repo = MasterRepository(db)
+    if specialty_id is not None and await repo.get_specialty(ctx.org_id, specialty_id) is None:
+        raise AppError(422, "unknown_specialty", "That specialty does not exist.")
+    for qualification_id in dict.fromkeys(qualification_ids):
+        if await repo.get_qualification(ctx.org_id, qualification_id) is None:
+            raise AppError(422, "unknown_qualification", "One or more qualifications do not exist.")
+
+
 async def _out(db: AsyncSession, ctx: TenantContext, staff: Staff) -> StaffOut:
     ids = (await StaffRepository(db).service_ids(ctx.org_id, [staff.id]))[staff.id]
+    quals = (await StaffRepository(db).qualification_ids(ctx.org_id, [staff.id]))[staff.id]
     return StaffOut(
         id=staff.id,
         name=staff.name,
@@ -68,6 +86,8 @@ async def _out(db: AsyncSession, ctx: TenantContext, staff: Staff) -> StaffOut:
         email=staff.email,
         is_active=staff.is_active,
         service_ids=ids,
+        specialty_id=staff.specialty_id,
+        qualification_ids=quals,
     )
 
 
@@ -80,6 +100,7 @@ async def list_staff(
     visible = await visible_staff(db, ctx.org_id, ctx.scope)
     members = [m for m in await repo.list_all(ctx.org_id) if visible is None or m.id in visible]
     services = await repo.service_ids(ctx.org_id, [m.id for m in members])
+    quals = await repo.qualification_ids(ctx.org_id, [m.id for m in members])
     return [
         StaffOut(
             id=m.id,
@@ -88,6 +109,8 @@ async def list_staff(
             email=m.email,
             is_active=m.is_active,
             service_ids=services[m.id],
+            specialty_id=m.specialty_id,
+            qualification_ids=quals[m.id],
         )
         for m in members
     ]
@@ -102,11 +125,19 @@ async def create_staff(
     if ctx.scope.location_ids is not None and not ctx.scope.location_ids:
         raise AppError(403, "forbidden", "You have not been given a branch yet.")
     await _check_services(ctx, db, data.service_ids)
+    await _check_masters(ctx, db, data.specialty_id, data.qualification_ids)
     repo = StaffRepository(db)
     staff = await repo.add(
-        Staff(organization_id=ctx.org_id, name=data.name, title=data.title, email=data.email)
+        Staff(
+            organization_id=ctx.org_id,
+            name=data.name,
+            title=data.title,
+            email=data.email,
+            specialty_id=data.specialty_id,
+        )
     )
     await repo.set_services(ctx.org_id, staff.id, data.service_ids)
+    await repo.set_qualifications(ctx.org_id, staff.id, data.qualification_ids)
     if ctx.scope.location_ids is not None:  # a branch-scoped admin adds people to their branches
         await repo.set_locations(ctx.org_id, staff.id, sorted(ctx.scope.location_ids, key=str))
     else:
@@ -136,14 +167,59 @@ async def update_staff(
     staff = await _staff(ctx, db, staff_id)
     changes = data.model_dump(exclude_unset=True)
     service_ids = changes.pop("service_ids", None)
+    qualification_ids = changes.pop("qualification_ids", None)
+    if "specialty_id" in changes or qualification_ids is not None:
+        await _check_masters(ctx, db, changes.get("specialty_id"), qualification_ids or [])
+    if "specialty_id" in changes:  # null clears it
+        staff.specialty_id = changes.pop("specialty_id")
     for field, value in changes.items():
         if value is not None:
             setattr(staff, field, value)
+    if qualification_ids is not None:
+        await StaffRepository(db).set_qualifications(ctx.org_id, staff.id, qualification_ids)
     if service_ids is not None:
         await _check_services(ctx, db, service_ids)
         await StaffRepository(db).set_services(ctx.org_id, staff.id, service_ids)
     await db.commit()
     return await _out(db, ctx, staff)
+
+
+@router.post("/{staff_id}/starter-services", status_code=status.HTTP_201_CREATED)
+async def copy_starter_services(
+    staff_id: uuid.UUID,
+    ctx: TenantContext = Depends(require_permission(Permission.STAFF_WRITE)),
+    db: AsyncSession = Depends(get_session),
+) -> list[ServiceOut]:
+    """Copy the doctor's specialty starter services into this clinic as ordinary services.
+
+    Copies by content, so later edits to the specialty never touch the copies. Names the
+    clinic already has are skipped.
+    """
+    staff = await _staff(ctx, db, staff_id)
+    if staff.specialty_id is None:
+        raise AppError(422, "no_specialty", "Choose a specialty for this doctor first.")
+    starters = await MasterRepository(db).starter_services_for([staff.specialty_id])
+    services = ServiceRepository(db)
+    taken = await services.names_lower(ctx.org_id)
+    created: list[Service] = []
+    for starter in starters:
+        key = starter.name.strip().lower()
+        if key in taken:
+            continue
+        taken.add(key)
+        created.append(
+            await services.add(
+                Service(
+                    organization_id=ctx.org_id,
+                    name=starter.name,
+                    description=starter.description,
+                    duration_minutes=starter.duration_minutes,
+                )
+            )
+        )
+    await StaffRepository(db).add_services(ctx.org_id, staff.id, [s.id for s in created])
+    await db.commit()
+    return [ServiceOut.model_validate(s) for s in created]
 
 
 @router.delete("/{staff_id}", status_code=status.HTTP_204_NO_CONTENT)

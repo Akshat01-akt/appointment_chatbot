@@ -25,6 +25,8 @@ class PortalDoctor(BaseModel):
     id: uuid.UUID
     name: str
     title: str | None
+    specialty: str | None
+    qualifications: list[str]
     service_ids: list[uuid.UUID]
     working_weekdays: list[int]  # 0 = Monday
 

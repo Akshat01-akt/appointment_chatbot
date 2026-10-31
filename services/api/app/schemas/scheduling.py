@@ -53,6 +53,8 @@ class StaffCreate(BaseModel):
     title: Annotated[SingleLine, Field(max_length=200)] | None = None
     email: Annotated[SingleLine, Field(max_length=320)] | None = None
     service_ids: list[uuid.UUID] = Field(default_factory=list)
+    specialty_id: uuid.UUID | None = None
+    qualification_ids: list[uuid.UUID] = Field(default_factory=list)
 
 
 class StaffUpdate(BaseModel):
@@ -61,6 +63,8 @@ class StaffUpdate(BaseModel):
     email: Annotated[SingleLine, Field(max_length=320)] | None = None
     is_active: bool | None = None
     service_ids: list[uuid.UUID] | None = None
+    specialty_id: uuid.UUID | None = None
+    qualification_ids: list[uuid.UUID] | None = None
 
 
 class StaffOut(BaseModel):
@@ -70,6 +74,8 @@ class StaffOut(BaseModel):
     email: str | None
     is_active: bool
     service_ids: list[uuid.UUID]
+    specialty_id: uuid.UUID | None
+    qualification_ids: list[uuid.UUID]
 
 
 class AvailabilityRule(BaseModel):
