@@ -56,7 +56,7 @@ test("complete flow: patient books two doctors; owner, receptionist and doctor e
     // ---- the patient books Dr Anita Rao, then Dr Vikram Shah on another day
     const patientContext = await browser.newContext();
     const patient = await patientContext.newPage();
-    await patient.goto(`/book/${SLUG}`);
+    await patient.goto(`/book/${SLUG}?form=1`);
     await expect(patient.getByRole("heading", { name: /Book your visit/ })).toBeVisible();
 
     await patient.getByRole("button", { name: /Dental Consultation/ }).click();
@@ -81,8 +81,8 @@ test("complete flow: patient books two doctors; owner, receptionist and doctor e
     await patient.getByRole("button", { name: "Confirm booking" }).click();
     await expect(patient.getByRole("heading", { name: "You're booked" })).toBeVisible();
     await patient.getByRole("link", { name: "See my appointments" }).click();
-    await expect(patient.locator("li", { hasText: "Dr Anita Rao" })).toHaveCount(1);
-    await expect(patient.locator("li", { hasText: "Dr Vikram Shah" })).toHaveCount(1);
+    await expect(patient.locator("li:visible", { hasText: "Dr Anita Rao" })).toHaveCount(1);
+    await expect(patient.locator("li:visible", { hasText: "Dr Vikram Shah" })).toHaveCount(1);
     await waitForMail(email, "confirmed");
 
     // ---- the owner sees both

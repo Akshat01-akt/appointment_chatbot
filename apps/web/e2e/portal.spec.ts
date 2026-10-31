@@ -5,7 +5,7 @@ const timeButtons = /^\d{1,2}:\d{2} (am|pm)$/i;
 test("a patient books a doctor, confirms by email code, and the clinic sees the visit", async ({ page, clinic }) => {
     const email = `meera-${Date.now()}@example.com`;
 
-  await page.goto(`/book/${clinic.slug}`);
+  await page.goto(`/book/${clinic.slug}?form=1`);
   await expect(page.getByRole("heading", { name: /Book your visit/ })).toBeVisible();
 
   await page.getByRole("button", { name: /Root Canal Treatment/ }).click();
@@ -48,7 +48,7 @@ test("a second visit on the same day is refused with a way forward", async ({ pa
   const first = await firstSlot(page, clinic, clinic.services.consultation, clinic.doctors.one, 1);
   await bookViaApi(page, clinic, { service_id: clinic.services.consultation, staff_id: clinic.doctors.one, start_at: first });
 
-  await page.goto(`/book/${clinic.slug}`);
+  await page.goto(`/book/${clinic.slug}?form=1`);
   await page.getByRole("button", { name: /Dental Consultation/ }).click();
   await page.getByRole("button", { name: /Dr Test One/ }).click();
   const days = page.getByRole("group", { name: "Choose a day" });
@@ -185,7 +185,7 @@ test("after booking, the confirmation's link leads to a My appointments page tha
 }) => {
   const email = `link-${Date.now()}@example.com`;
   await signInPatient(page, clinic, email);
-  await page.goto(`/book/${clinic.slug}`);
+  await page.goto(`/book/${clinic.slug}?form=1`);
   await page.getByRole("button", { name: /Dental Consultation/ }).click();
   await page.getByRole("button", { name: /Dr Test One/ }).click();
   await page.getByRole("group", { name: "Choose a day" }).locator("button:enabled").nth(3).click();

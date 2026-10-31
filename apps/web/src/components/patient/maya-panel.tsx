@@ -8,12 +8,12 @@ import { ApiError } from "@/lib/api";
 import { patientApi, patientKeys, useFaqs } from "@/lib/patient-api";
 import type { ChatMessage } from "@/lib/patient-types";
 
-type Line = { id: string; from: "me" | "maya" | "team"; text: string };
-type Saved = { token?: string; lines: Line[]; human: boolean };
+export type Line = { id: string; from: "me" | "maya" | "team"; text: string };
+export type Saved = { token?: string; lines: Line[]; human: boolean };
 
-const storeKey = (slug: string) => `maya:${slug}`;
+export const storeKey = (slug: string) => `maya:${slug}`;
 
-function load(slug: string): Saved {
+export function load(slug: string): Saved {
   try {
     const raw = sessionStorage.getItem(storeKey(slug));
     if (raw) return JSON.parse(raw) as Saved;
@@ -24,9 +24,9 @@ function load(slug: string): Saved {
 }
 
 const roleToFrom = { customer: "me", assistant: "maya", staff: "team" } as const;
-const fromHistory = (m: ChatMessage): Line => ({ id: m.id, from: roleToFrom[m.role], text: m.content });
+export const fromHistory = (m: ChatMessage): Line => ({ id: m.id, from: roleToFrom[m.role], text: m.content });
 
-function Bubble({ line }: { line: Line }) {
+export function Bubble({ line }: { line: Line }) {
   const mine = line.from === "me";
   return (
     <div className={`swap-in flex flex-col ${mine ? "items-end" : "items-start"}`}>

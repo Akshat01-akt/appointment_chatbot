@@ -28,7 +28,7 @@ test("the owner finds the booking link on the Receptionist page, copies it, and 
 
   const opened = await context.newPage();
   await opened.goto(link);
-  await expect(opened.getByRole("heading", { name: /Book your visit/ })).toBeVisible();
+  await expect(opened.getByRole("heading", { name: /How can we help you today/ })).toBeVisible();
 
   // Paused: the link is still shown but the box says patients cannot use it yet.
   await page.getByRole("button", { name: "Pause" }).click();

@@ -1,7 +1,7 @@
 import { expect, test } from "./support";
 
 test("Ask Maya shows the clinic's quick answers and opens them", async ({ page, clinic }) => {
-  await page.goto(`/book/${clinic.slug}`);
+  await page.goto(`/book/${clinic.slug}/contact`);
   await page.getByRole("button", { name: "Ask Maya" }).click();
   const panel = page.getByRole("dialog", { name: /Chat with/ });
   await expect(panel).toBeVisible();
@@ -16,7 +16,7 @@ test("Ask Maya shows the clinic's quick answers and opens them", async ({ page, 
 
 test("Ask Maya answers a message in the chat and keeps it after a reload", async ({ page, clinic }) => {
   test.setTimeout(90_000);
-  await page.goto(`/book/${clinic.slug}`);
+  await page.goto(`/book/${clinic.slug}/contact`);
   await page.getByRole("button", { name: "Ask Maya" }).click();
   const panel = page.getByRole("dialog", { name: /Chat with/ });
   await panel.getByLabel("Message").fill("Is there parking for patients?");
@@ -38,7 +38,7 @@ test("asking for a person hands the chat over; the team's reply appears in the p
 }) => {
   test.skip(!process.env.E2E_LIVE_CHAT, "set E2E_LIVE_CHAT=1 to run against a real model");
   test.setTimeout(120_000);
-  await page.goto(`/book/${clinic.slug}`);
+  await page.goto(`/book/${clinic.slug}/contact`);
   await page.getByRole("button", { name: "Ask Maya" }).click();
   const panel = page.getByRole("dialog", { name: /Chat with/ });
   await panel.getByRole("button", { name: "Talk to a person" }).click();
