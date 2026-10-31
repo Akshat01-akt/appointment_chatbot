@@ -9,7 +9,7 @@ import secrets
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Annotated, Any
 from zoneinfo import ZoneInfo
 
@@ -20,15 +20,31 @@ from app.ai.providers.base import EmbeddingProvider, ToolSpec
 from app.core.config import get_settings
 from app.core.errors import AppError
 from app.models.booking import Appointment, AppointmentStatus, Customer
-from app.models.conversation import Conversation, ConversationStatus
+from app.models.conversation import Conversation, ConversationStatus, Message, MessageRole
 from app.models.scheduling import Service
+from app.repositories.locations import LocationRepository
+from app.repositories.masters import MasterRepository
 from app.repositories.scheduling import AvailabilityRepository, ServiceRepository, StaffRepository
 from app.schemas.appointment import AppointmentCreate, AppointmentReschedule, CustomerInput
 from app.services.appointments import Actor, AppointmentService
 from app.services.knowledge import KnowledgeService
 from app.services.scheduling import AvailabilityService
+from app.services.specialty_routing import (
+    doctors_for_specialty,
+    effective_specialty_id,
+    first_active_services,
+    general_physician_id,
+    is_emergency,
+    match_specialty,
+    patient_named_doctor,
+)
 
 MAX_SLOTS_SHOWN = 12
+NEXT_SLOT_SEARCH_DAYS = 14
+EMERGENCY_STEP = (
+    "This may be an emergency. Tell the patient to call 112 or go to the nearest emergency room "
+    "now. Do not book anything, do not suggest a doctor, and do not give medical advice."
+)
 WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 
 
@@ -44,6 +60,8 @@ class ToolContext:
     customer_message_count: int
     # Verified email of a signed-in patient; their appointments count as "own" in any chat.
     patient_email: str | None = None
+    # The customer message this turn answers; an emergency in it overrides routing and booking.
+    customer_text: str = ""
 
     @property
     def tz(self) -> ZoneInfo:
@@ -63,6 +81,14 @@ class SearchKnowledgeArgs(ToolArgs):
 
 class NoArgs(ToolArgs):
     pass
+
+
+class FindSpecialtyArgs(ToolArgs):
+    need: Annotated[str, Field(min_length=1, max_length=500)]
+
+
+class ListDoctorsArgs(ToolArgs):
+    specialty_id: uuid.UUID
 
 
 class CheckAvailabilityArgs(ToolArgs):
@@ -279,6 +305,150 @@ async def get_customer_appointments(ctx: ToolContext, args: NoArgs) -> dict[str,
     }
 
 
+# --------------------------------------------------------------------------------------- routing
+# conversation.state["routing"] = {"specialty_id": id or None, "candidates": [ids]}: the specialty
+# the server last matched to the patient's need (or the candidates of an ambiguous need). Bookings
+# must stay inside it unless the patient names the doctor themselves.
+def _routing(ctx: ToolContext) -> dict[str, Any]:
+    return dict(ctx.conversation.state.get("routing") or {})
+
+
+def _set_routing(ctx: ToolContext, specialty_id: str | None, candidates: list[str]) -> None:
+    ctx.conversation.state = {
+        **ctx.conversation.state,
+        "routing": {"specialty_id": specialty_id, "candidates": candidates},
+    }
+
+
+def _allowed_specialties(ctx: ToolContext) -> set[uuid.UUID]:
+    routing = _routing(ctx)
+    if routing.get("specialty_id"):
+        return {uuid.UUID(routing["specialty_id"])}
+    return {uuid.UUID(c) for c in routing.get("candidates", [])}
+
+
+async def find_specialty(ctx: ToolContext, args: FindSpecialtyArgs) -> dict[str, Any]:
+    if is_emergency(args.need) or is_emergency(ctx.customer_text):
+        return {"status": "emergency", "candidates": [], "next_step": EMERGENCY_STEP}
+    found = await match_specialty(ctx.db, ctx.org_id, args.need)
+    candidates = [{"specialty_id": str(c.id), "name": c.name} for c in found.candidates]
+    if found.status == "none":
+        return {
+            "status": "none",
+            "candidates": [],
+            "next_step": "Ask one short clarifying question about what they need. If it still "
+            "does not match, say plainly that this clinic does not treat that. If they asked for "
+            "a service or doctor listed in the directory, help with that instead.",
+        }
+    ids = [c["specialty_id"] for c in candidates]
+    _set_routing(ctx, ids[0] if found.status == "match" else None, ids)
+    if found.status == "ambiguous":
+        return {
+            "status": "ambiguous",
+            "candidates": candidates,
+            "next_step": "Ask the patient one short question to choose between these, without "
+            "saying what the problem might be. Then call list_doctors_for_specialty.",
+        }
+    return {
+        "status": "match",
+        "candidates": candidates,
+        "next_step": "Call list_doctors_for_specialty with this specialty_id.",
+    }
+
+
+async def _next_free_slot(
+    ctx: ToolContext, service: Service, staff_id: uuid.UUID, branches: dict[uuid.UUID, str]
+) -> dict[str, Any] | None:
+    availability = AvailabilityService(ctx.db, ctx.org_id, ctx.timezone)
+    today = ctx.now.astimezone(ctx.tz).date()
+    for offset in range(NEXT_SLOT_SEARCH_DAYS):
+        slots = await availability.slots(
+            service,
+            today + timedelta(days=offset),
+            staff_id=staff_id,
+            enforce_lead_time=True,
+            now=ctx.now,
+        )
+        if slots:
+            first = min(slots, key=lambda s: s.start)
+            return {
+                "start_at": first.start.astimezone(UTC).isoformat(),
+                "local_time": ctx.local(first.start),
+                "service": service.name,
+                "service_id": str(service.id),
+                "branch": branches.get(first.location_id),
+            }
+    return None
+
+
+async def list_doctors_for_specialty(ctx: ToolContext, args: ListDoctorsArgs) -> dict[str, Any]:
+    specialty = await MasterRepository(ctx.db).get_specialty(ctx.org_id, args.specialty_id)
+    if specialty is None or not specialty.is_active:
+        raise ToolError("unknown_specialty", "That specialty does not exist. Call find_specialty.")
+    routing = _routing(ctx)
+    candidates = routing.get("candidates") or []
+    if not routing.get("specialty_id") and (not candidates or str(specialty.id) in candidates):
+        _set_routing(ctx, str(specialty.id), [str(specialty.id)])
+    doctors = await doctors_for_specialty(ctx.db, ctx.org_id, specialty.id)
+    ids = [d.id for d in doctors]
+    qualifications = await StaffRepository(ctx.db).qualification_names(ctx.org_id, ids)
+    services = await first_active_services(ctx.db, ctx.org_id, ids)
+    branches = {b.id: b.name for b in await LocationRepository(ctx.db).list(ctx.org_id)}
+    listed = [
+        {
+            "staff_id": str(d.id),
+            "name": d.name,
+            "specialty": specialty.name,
+            "qualifications": qualifications[d.id],
+            "next_free_slot": await _next_free_slot(ctx, services[d.id], d.id, branches),
+        }
+        for d in doctors
+    ]
+    if not listed:
+        next_step = (
+            "Say plainly that this clinic does not treat that. Do not offer another doctor, "
+            "specialty, service or clinic."
+        )
+    else:
+        next_step = (
+            "Offer only these doctors, with their qualifications and next free time. When the "
+            "patient picks one, ask the intake questions a few at a time, in the wording notes' "
+            "style. Use the answers only in this chat; never put them in booking notes."
+        )
+    return {
+        "specialty": {
+            "specialty_id": str(specialty.id),
+            "name": specialty.name,
+            "wording_notes": specialty.wording_notes,
+            "intake_questions": list(specialty.intake_questions),
+        },
+        "clinic_treats": bool(listed),
+        "doctors": listed,
+        "next_step": next_step,
+    }
+
+
+async def _customer_messages(ctx: ToolContext) -> list[str]:
+    from sqlalchemy import select
+
+    result = await ctx.db.execute(
+        select(Message.content).where(
+            Message.organization_id == ctx.org_id,
+            Message.conversation_id == ctx.conversation.id,
+            Message.role == MessageRole.CUSTOMER,
+        )
+    )
+    return list(result.scalars())
+
+
+def _specialty_mismatch() -> ToolError:
+    return ToolError(
+        "specialty_mismatch",
+        "That doctor is not in the specialty matched to the patient's need. Offer the doctors "
+        "from list_doctors_for_specialty; book another doctor only if the patient names them.",
+    )
+
+
 # ------------------------------------------------------------------------------ prepare / confirm
 def _store_pending(ctx: ToolContext, action: dict[str, Any]) -> str:
     confirmation_id = secrets.token_hex(4)
@@ -316,6 +486,8 @@ async def _check_booking_cap(ctx: ToolContext) -> None:
 
 
 async def prepare_booking(ctx: ToolContext, args: PrepareBookingArgs) -> dict[str, Any]:
+    if is_emergency(ctx.customer_text):
+        raise ToolError("emergency", EMERGENCY_STEP)
     await _check_booking_cap(ctx)
     if not args.consent_to_contact:
         raise ToolError(
@@ -328,11 +500,21 @@ async def prepare_booking(ctx: ToolContext, args: PrepareBookingArgs) -> dict[st
     service = await _service(ctx, args.service_id)
     booking = AppointmentService(ctx.db, ctx.org_id, ctx.timezone)
     start = args.start_at.astimezone(UTC)
+    allowed = _allowed_specialties(ctx)
+    staff = {m.id: m for m in await StaffRepository(ctx.db).list_all(ctx.org_id)}
+    general = await general_physician_id(ctx.db) if allowed else None
     if args.staff_id is not None:
         try:
             await booking._eligible_staff(service, args.staff_id)  # noqa: SLF001
         except AppError as error:
             raise _booking_error(error) from error
+        chosen = staff[args.staff_id]
+        if (
+            allowed
+            and effective_specialty_id(chosen, general) not in allowed
+            and not patient_named_doctor(await _customer_messages(ctx), chosen.name)
+        ):
+            raise _specialty_mismatch()
     free = await booking.availability.staff_free_at(
         service, start, staff_id=args.staff_id, enforce_lead_time=True
     )
@@ -340,22 +522,26 @@ async def prepare_booking(ctx: ToolContext, args: PrepareBookingArgs) -> dict[st
         raise ToolError(
             "slot_unavailable", "That time is not available. Call check_availability again."
         )
+    staff_id = args.staff_id
+    if allowed and staff_id is None:  # keep an unnamed doctor inside the matched specialty
+        staff_id = next(
+            (s for s in free if effective_specialty_id(staff[s], general) in allowed), None
+        )
+        if staff_id is None:
+            raise _specialty_mismatch()
     if customer_email:
         try:
             await booking.ensure_one_per_day(customer_email, start)
         except AppError as error:
             raise _booking_error(error) from error
-    staff_name = next(
-        (m.name for m in await StaffRepository(ctx.db).list_all(ctx.org_id) if m.id == free[0]),
-        "our team",
-    )
+    staff_name = staff[staff_id or free[0]].name
     confirmation_id = _store_pending(
         ctx,
         {
             "kind": "book",
             "service_id": str(service.id),
             "start_at": start.isoformat(),
-            "staff_id": str(args.staff_id) if args.staff_id else None,
+            "staff_id": str(staff_id) if staff_id else None,
             "customer": {
                 "name": args.customer_name,
                 "email": customer_email,
@@ -439,6 +625,8 @@ async def confirm_pending_action(ctx: ToolContext, args: ConfirmArgs) -> dict[st
             "customer_has_not_confirmed",
             "The customer has not replied since you prepared this. Ask them to confirm, then wait.",
         )
+    if pending["kind"] == "book" and is_emergency(ctx.customer_text):
+        raise ToolError("emergency", EMERGENCY_STEP)
 
     booking = AppointmentService(ctx.db, ctx.org_id, ctx.timezone)
     key = f"chat-{ctx.conversation.id}-{pending['id']}"
@@ -516,6 +704,20 @@ TOOLS: dict[str, Tool] = {
             list_services,
         ),
         Tool("get_business_hours", "Get the weekly opening hours.", NoArgs, get_business_hours),
+        Tool(
+            "find_specialty",
+            "Match the patient's need, in their own words, to a specialty. Returns match, "
+            "ambiguous (choose between candidates), none, or emergency.",
+            FindSpecialtyArgs,
+            find_specialty,
+        ),
+        Tool(
+            "list_doctors_for_specialty",
+            "List this clinic's doctors in a specialty with qualifications and next free time. "
+            "clinic_treats false means the clinic does not treat that.",
+            ListDoctorsArgs,
+            list_doctors_for_specialty,
+        ),
         Tool(
             "check_availability",
             "List real open appointment times for a service on a date (YYYY-MM-DD, business timezone).",

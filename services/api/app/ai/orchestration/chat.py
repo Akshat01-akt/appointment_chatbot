@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
@@ -28,9 +29,11 @@ from app.models.conversation import (
     MessageRole,
     ReceptionistConfig,
 )
+from app.models.masters import Specialty
 from app.models.organization import Organization
 from app.repositories.appointments import CustomerRepository
 from app.repositories.conversations import ConversationRepository
+from app.repositories.masters import MasterRepository
 from app.repositories.scheduling import ServiceRepository, StaffRepository
 from app.services.knowledge import KnowledgeService
 from app.services.notifications import notify_staff_handoff
@@ -133,6 +136,7 @@ class ChatOrchestrator:
             now=now,
             customer_message_count=await self._customer_message_count(conversation),
             patient_email=self.patient_email,
+            customer_text=text,
         )
 
         for _ in range(self.settings.chat_max_tool_rounds):
@@ -241,16 +245,41 @@ class ChatOrchestrator:
         services = [s for s in await ServiceRepository(self.db).list_all(org_id) if s.is_active]
         staff = [m for m in await StaffRepository(self.db).list_all(org_id) if m.is_active]
         offered = await StaffRepository(self.db).service_ids(org_id, [m.id for m in staff])
+        qualifications = await StaffRepository(self.db).qualification_names(
+            org_id, [m.id for m in staff]
+        )
+        specialties = {s.id: s for s in await MasterRepository(self.db).specialties_for(org_id)}
         names = {s.id: s.name for s in services}
         lines = ["Directory (copy ids exactly; never invent one):", "Services:"]
         lines += [f"- {_escape(s.name)}: service_id {s.id}" for s in services]
         lines.append("Staff:")
+        used: dict[uuid.UUID, Specialty] = {}
         for m in staff:
             offers = ", ".join(_escape(names[i]) for i in offered[m.id] if i in names)
             title = f" ({_escape(m.title)})" if m.title else ""
+            extra = ""
+            specialty = specialties.get(m.specialty_id) if m.specialty_id else None
+            if specialty is not None:
+                used[specialty.id] = specialty
+                extra += f"; specialty {_escape(specialty.name)}"
+            if qualifications[m.id]:
+                extra += f"; qualifications {_escape(', '.join(qualifications[m.id]))}"
             lines.append(
-                f"- {_escape(m.name)}{title}: staff_id {m.id}; offers {offers or 'nothing'}"
+                f"- {_escape(m.name)}{title}: staff_id {m.id}; offers {offers or 'nothing'}{extra}"
             )
+        if used:
+            lines.append("Specialties of these doctors (how to talk, and what to ask once chosen):")
+        for specialty in used.values():
+            lines.append(f"- {_escape(specialty.name)}: specialty_id {specialty.id}")
+            if specialty.wording_notes:
+                lines.append(f"  Wording: {_escape(specialty.wording_notes)}")
+            if specialty.intake_questions:
+                questions = " | ".join(_escape(q) for q in specialty.intake_questions)
+                lines.append(f"  Intake questions: {questions}")
+        matched = (conversation.state.get("routing") or {}).get("specialty_id")
+        if matched and uuid.UUID(matched) in specialties:
+            name = _escape(specialties[uuid.UUID(matched)].name)
+            lines.append(f"Matched specialty for this patient: {name} (specialty_id {matched})")
         if self.patient_email:
             known = await CustomerRepository(self.db).get_by_email(org_id, self.patient_email)
             name = f" ({_escape(known.name)})" if known else ""
