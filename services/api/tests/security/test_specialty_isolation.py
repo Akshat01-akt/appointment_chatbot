@@ -84,7 +84,7 @@ async def test_specialty_text_is_stored_and_returned_as_plain_text(client: Async
     assert created.status_code == 201, created.text
     listed = await client.get(SP)
     assert listed.headers["content-type"].startswith("application/json")
-    assert listed.headers.get("x-content-type-options", "nosniff") == "nosniff"
+    assert listed.headers["x-content-type-options"] == "nosniff"
     assert payload in [s["name"] for s in listed.json()]
 
 

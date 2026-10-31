@@ -181,12 +181,12 @@ They drive the real stack, so start it first: Docker stack (`docker compose up -
 :3000 (`npm run build` then `API_URL=http://localhost:8000 npx next start -p 3000`), and Mailpit on :8025.
 ```bash
 cd apps/web
-npm run e2e                          # 16 tests, ~50 s, uses the installed Google Chrome
+npm run e2e                          # 41 tests; run the spec files in batches a minute apart (see below). Uses the installed Google Chrome
 E2E_LIVE_CHAT=1 npm run e2e          # also the hand-off checks (need LLM_PROVIDER=openai or anthropic; 1 test is skipped without it)
 npx playwright show-report           # open the last HTML report; failures keep a trace and screenshot
 ```
 - Tests create their own clinic through the API (one shared clinic per run) and unique patient emails.
-- The full suite (36 tests) hits the auth rate limit if run in one go: run the spec files in batches a minute apart
+- The full suite (41 tests) hits the auth rate limit if run in one go: run the spec files in batches a minute apart
   (`npx playwright test e2e/portal.spec.ts`, then the next file, and so on).
 - The api/worker containers read the root `.env`, which may point at a real mail provider. For local runs rebuild
   them with the mail overridden to Mailpit:
