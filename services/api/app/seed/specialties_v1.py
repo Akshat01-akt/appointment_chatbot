@@ -1,7 +1,7 @@
-"""Shared (organization_id NULL) specialty and qualification seed data.
+"""FROZEN snapshot of the shared specialty seed used by migration 0014.
 
-Plain data plus two helpers so the migration and the tests share one code path.
-No prices: clinics set their own. Durations are typical Indian OPD slot lengths.
+Never edit this file. Its SQL targets the table columns as of migration 0013.
+New or changed seed content needs a new migration (and a new snapshot module).
 """
 
 import json

@@ -9,7 +9,7 @@ from collections.abc import Sequence
 
 from alembic import op
 
-from app.seed.specialties import delete_seed, insert_seed
+from app.seed.specialties_v1 import delete_seed, insert_seed
 
 revision: str = "0014"
 down_revision: str | None = "0013"

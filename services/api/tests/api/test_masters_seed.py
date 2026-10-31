@@ -1,9 +1,13 @@
+import asyncio
+import subprocess
+import sys
 from collections import Counter
+from pathlib import Path
 
 from sqlalchemy import text
 
 from app.db.session import get_engine
-from app.seed.specialties import QUALIFICATIONS, SPECIALTIES, delete_seed, insert_seed
+from app.seed.specialties_v1 import QUALIFICATIONS, SPECIALTIES, delete_seed, insert_seed
 
 SLUGS = {
     "general-physician",
@@ -116,3 +120,46 @@ async def test_seeded_rows_match_data_and_delete_leaves_other_rows(client: objec
         ).scalar_one()
     assert left == ["custom-shared"]
     assert services == 0
+
+
+def _alembic(*args: str) -> None:
+    api_dir = Path(__file__).resolve().parents[2]
+    subprocess.run(  # noqa: S603 - fixed argv, no user input
+        [sys.executable, "-m", "alembic", *args],
+        cwd=api_dir,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+
+
+async def test_migration_0014_round_trip(client: object) -> None:
+    # Fixtures truncate tables, so run the real migration and assert in this test.
+    try:
+        await asyncio.to_thread(_alembic, "downgrade", "0013")
+        assert await _counts() == (0, 0, 0)
+    finally:
+        await asyncio.to_thread(_alembic, "upgrade", "head")
+    expected_services = {s["slug"]: len(s["services"]) for s in SPECIALTIES}
+    async with get_engine().connect() as conn:
+        rows = (
+            await conn.execute(
+                text(
+                    "SELECT s.slug, count(x.id) FROM specialties s "
+                    "LEFT JOIN specialty_starter_services x ON x.specialty_id = s.id "
+                    "WHERE s.organization_id IS NULL GROUP BY s.slug"
+                )
+            )
+        ).all()
+        names = (
+            (
+                await conn.execute(
+                    text("SELECT name FROM qualifications WHERE organization_id IS NULL")
+                )
+            )
+            .scalars()
+            .all()
+        )
+    assert {r[0]: r[1] for r in rows} == expected_services
+    assert all(4 <= n <= 6 for n in expected_services.values())
+    assert set(names) >= REQUIRED_QUALIFICATIONS
