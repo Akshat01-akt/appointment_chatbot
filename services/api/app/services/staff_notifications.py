@@ -4,6 +4,9 @@ Never put health detail here (symptoms, intake answers, booking notes, chat text
 service, doctor, time and branch.
 """
 
+import asyncio
+import re
+import time
 import uuid
 from collections.abc import Iterable
 from zoneinfo import ZoneInfo
@@ -30,7 +33,16 @@ log = structlog.get_logger()
 CALENDAR_LINK = "/dashboard/calendar"
 _TITLE_MAX = 200
 _BODY_MAX = 1000
+_FIELD_MAX = 120
+EMAIL_TIMEOUT_SECONDS = 8.0  # one mail may not take longer than this
+EMAIL_BUDGET_SECONDS = 20.0  # after this much mail time per event, the rest are skipped
+_SPACES = re.compile(r"[\s\x00-\x1f\x7f-\x9f\u2028\u2029]+")
 _ADMIN_ROLES = (Role.OWNER, Role.CLINIC_ADMIN, Role.BRANCH_ADMIN, Role.RECEPTIONIST)
+
+
+def clean(text: str, limit: int = _FIELD_MAX) -> str:
+    """One line of plain text: whitespace, control and line-separator characters become a space."""
+    return _SPACES.sub(" ", text).strip()[:limit].strip()
 
 
 async def notify_users(
@@ -49,13 +61,17 @@ async def notify_users(
 ) -> None:
     """One bell row per active member of the clinic (not the actor), then one email each.
 
-    The rows are committed before any email goes out, so a slow or broken mail server can neither
-    hold a database lock nor lose a row. Call this after the caller's own work is committed.
-    Never raises: every failure is logged and swallowed.
+    The rows go in under a savepoint and are committed before any email, so a failure never
+    rolls back the caller's session (their objects stay usable) and no transaction or lock is
+    held during mail. Everything mail needs is read into plain values first. Never raises.
     """
-    title, body = title[:_TITLE_MAX], body[:_BODY_MAX]
+    title, body = clean(title, _TITLE_MAX), body[:_BODY_MAX]
     addresses: dict[str, None] = {}
+    org_name = "Your clinic"
     try:
+        org = await db.get(Organization, org_id)
+        if org is not None:
+            org_name = clean(org.name)
         wanted = set(user_ids) - {actor_user_id}
         users = (
             (
@@ -75,46 +91,72 @@ async def notify_users(
             if wanted
             else []
         )
-        await NotificationRepository(db).add_many(
-            [
-                Notification(
-                    organization_id=org_id,
-                    user_id=user.id,
-                    kind=kind,
-                    title=title,
-                    body=body,
-                    link=link,
-                    entity_type=entity_type or "",
-                    entity_id=entity_id,
-                )
-                for user in users
-            ]
-        )
-        await db.commit()
+        # Filled before the insert, so mail is still tried if the rows fail.
         for address in [u.email for u in users if u.email] + list(extra_emails):
             addresses.setdefault(address.strip().lower(), None)
+        rows = [
+            Notification(
+                organization_id=org_id,
+                user_id=user.id,
+                kind=kind,
+                title=title,
+                body=body,
+                link=link,
+                entity_type=entity_type or "",
+                entity_id=entity_id,
+            )
+            for user in users
+        ]
+        try:
+            async with db.begin_nested():
+                await NotificationRepository(db).add_many(rows)
+        except Exception:  # noqa: BLE001 - the savepoint is undone; the caller's work is intact
+            log.exception("staff_notification_rows_failed", kind=kind)
+        await db.commit()  # nothing left pending; ends the open transaction before mail
     except Exception:  # noqa: BLE001 - a notification problem must never break the action
-        log.exception("staff_notification_rows_failed", kind=kind)
-        await db.rollback()
-    # Mail is attempted even if the rows failed, but each address on its own.
+        log.exception("staff_notification_failed", kind=kind)
+    await _send_emails(org_id, org_name, list(addresses), title, body, link, kind)
+
+
+async def _send_emails(
+    org_id: uuid.UUID,
+    org_name: str,
+    addresses: list[str],
+    title: str,
+    body: str,
+    link: str,
+    kind: str,
+) -> None:
+    """Best effort, from plain values only (no database). Bounded in time per mail and in total."""
     if not addresses:
         return
     try:
-        org = await db.get(Organization, org_id)
-        name = org.name if org else "Your clinic"
         sender = get_email_sender()
-        text = f"{body}\n\nOpen it here: {get_settings().web_base_url.rstrip('/')}{link}\n\n{name}"
-        for address in addresses:
-            try:
-                await sender.send(
-                    EmailMessage(
-                        organization_id=org_id,
-                        to=address,
-                        subject=f"{title} - {name}",
-                        body=text,
-                    )
+        text = (
+            f"{body}\n\nOpen it here: {get_settings().web_base_url.rstrip('/')}{link}\n\n{org_name}"
+        )
+        started = time.monotonic()
+        for position, address in enumerate(addresses):
+            if time.monotonic() - started > EMAIL_BUDGET_SECONDS:
+                log.warning(
+                    "staff_notification_emails_skipped",
+                    kind=kind,
+                    skipped=len(addresses) - position,
                 )
-            except Exception:  # noqa: BLE001
+                return
+            try:
+                await asyncio.wait_for(
+                    sender.send(
+                        EmailMessage(
+                            organization_id=org_id,
+                            to=address,
+                            subject=f"{title} - {org_name}",
+                            body=text,
+                        )
+                    ),
+                    timeout=EMAIL_TIMEOUT_SECONDS,
+                )
+            except Exception:  # noqa: BLE001 - includes the timeout
                 log.exception("staff_notification_email_failed", kind=kind)
     except Exception:  # noqa: BLE001
         log.exception("staff_notification_email_failed", kind=kind)
@@ -132,12 +174,17 @@ async def appointment_recipients(
     ids: set[uuid.UUID] = set()
     extra: list[str] = []
     doctor_login = (
-        await db.execute(
-            select(Membership.user_id).where(
-                Membership.organization_id == org_id, Membership.staff_id == appointment.staff_id
+        (
+            await db.execute(
+                select(Membership.user_id).where(
+                    Membership.organization_id == org_id,
+                    Membership.staff_id == appointment.staff_id,
+                )
             )
         )
-    ).scalar_one_or_none()
+        .scalars()
+        .first()
+    )
     if doctor_login is not None:
         ids.add(doctor_login)
     else:
@@ -186,15 +233,17 @@ async def notify_appointment_event(
             return
         user_ids, extra = await appointment_recipients(db, appointment)
         headline, verb = _EVENTS[kind]
+        customer_name, service_name = clean(customer.name), clean(service.name)
+        staff_name = clean(staff.name)
         when = _clock(appointment.start_at.astimezone(ZoneInfo(org.timezone)))
-        where = f" at {branch.name}" if branch else ""
+        where = f" at {clean(branch.name)}" if branch else ""
         await notify_users(
             db,
             org.id,
             user_ids,
             kind=kind,
-            title=f"{headline}: {customer.name}",
-            body=f"{customer.name} - {service.name} with {staff.name}, {when}{where} ({verb}).",
+            title=f"{headline}: {customer_name}",
+            body=f"{customer_name} - {service_name} with {staff_name}, {when}{where} ({verb}).",
             link=CALENDAR_LINK,
             entity_type="appointment",
             entity_id=appointment.id,

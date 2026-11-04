@@ -30,6 +30,14 @@ async def get_session() -> AsyncIterator[AsyncSession]:
         yield session
 
 
+def open_session() -> AsyncSession:
+    """A session for code that outlives a request, such as a phone call."""
+    get_engine()
+    if _sessionmaker is None:
+        raise RuntimeError("database engine is not initialised")
+    return _sessionmaker()
+
+
 async def dispose_engine() -> None:
     global _engine, _sessionmaker
     if _engine is not None:

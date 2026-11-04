@@ -42,6 +42,22 @@ services:
       SMTP_SECURITY: ${SMTP_SECURITY:-none}
       EMAIL_FROM: ${EMAIL_FROM:-no-reply@ai-receptionist.local}
       SECRETS_ENCRYPTION_KEY: ${SECRETS_ENCRYPTION_KEY:-}
+      SMS_BACKEND: ${SMS_BACKEND:-none}
+      SMS_DAILY_LIMIT: ${SMS_DAILY_LIMIT:-45}
+      SMS_MONTHLY_LIMIT: ${SMS_MONTHLY_LIMIT:-280}
+      TEXTBEE_API_KEY: ${TEXTBEE_API_KEY:-}
+      TEXTBEE_DEVICE_ID: ${TEXTBEE_DEVICE_ID:-}
+      VOICE_WEBHOOK_SECRET: ${VOICE_WEBHOOK_SECRET:-}
+      EXOTEL_STREAM_KEY: ${EXOTEL_STREAM_KEY:-}
+      EXOTEL_STREAM_TOKEN: ${EXOTEL_STREAM_TOKEN:-}
+      VOICE_STT: ${VOICE_STT:-fake}
+      VOICE_VAD: ${VOICE_VAD:-energy}
+      VOICE_TTS: ${VOICE_TTS:-fake}
+      TTS_SERVICE_URL: ${TTS_SERVICE_URL:-http://tts:8100}
+      STT_SERVICE_URL: ${STT_SERVICE_URL:-http://stt:8101}
+      STT_TIMEOUT_SECONDS: ${STT_TIMEOUT_SECONDS:-20}
+      TTS_TIMEOUT_SECONDS: ${TTS_TIMEOUT_SECONDS:-20}
+      VOICE_MAX_CALL_SECONDS: ${VOICE_MAX_CALL_SECONDS:-1800}
       WEB_BASE_URL: ${WEB_BASE_URL:-http://localhost:3000}
       CORS_ORIGINS: '["http://localhost:3000"]'
       LLM_PROVIDER: ${LLM_PROVIDER:-mock}
@@ -67,6 +83,31 @@ services:
       db: {condition: service_healthy}
       redis: {condition: service_healthy}
 
+  # Indic-TTS (speaking). Off by default: `docker compose --profile speech up -d --build tts`.
+  tts:
+    profiles: ["speech"]
+    build: ./services/tts
+    environment:
+      TTS_SPEAKER: ${TTS_SPEAKER:-female}
+    volumes:
+      - ./services/tts/models:/models:ro
+    ports:
+      - "127.0.0.1:8100:8100"
+
+  # IndicConformer (Hindi listening). Off by default: `docker compose --profile speech up -d --build stt`.
+  # Needs HF_TOKEN in .env (accept the model's conditions on Hugging Face first).
+  stt:
+    profiles: ["speech"]
+    build: ./services/stt
+    environment:
+      HF_TOKEN: ${HF_TOKEN:-}
+      STT_DECODING: ${STT_DECODING:-rnnt}
+      STT_MODEL_REVISION: ${STT_MODEL_REVISION:-2a77d305038dfc502fd9464e7d028b90381976cb}
+    volumes:
+      - stt_models:/models
+    ports:
+      - "127.0.0.1:8101:8101"
+
   mailpit:
     image: axllent/mailpit:latest
     ports:
@@ -75,3 +116,4 @@ services:
 
 volumes:
   db-data:
+  stt_models:

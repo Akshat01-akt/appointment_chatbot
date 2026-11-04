@@ -3,6 +3,7 @@ import smtplib
 import uuid
 from dataclasses import dataclass, field
 from email.message import EmailMessage as MimeMessage
+from email.utils import formataddr, parseaddr
 from functools import lru_cache
 from typing import Literal, Protocol
 
@@ -16,6 +17,9 @@ class EmailMessage:
     body: str
     # Set when the mail belongs to a clinic, so it can go out from that clinic's own mail account.
     organization_id: uuid.UUID | None = None
+    # A rich version sent alongside `body`, and the name shown as the sender (the address is kept).
+    html: str | None = None
+    from_name: str | None = None
 
 
 class EmailSender(Protocol):
@@ -51,12 +55,20 @@ class SmtpEmailSender:
         self._password = password
         self._security = security
 
+    def _sender_for(self, message: EmailMessage) -> str:
+        if not message.from_name:
+            return self._sender
+        name = " ".join(message.from_name.split())[:100]  # one line: no header injection
+        return formataddr((name, parseaddr(self._sender)[1]))
+
     def _send_blocking(self, message: EmailMessage) -> None:
         mime = MimeMessage()
-        mime["From"] = self._sender
+        mime["From"] = self._sender_for(message)
         mime["To"] = message.to
         mime["Subject"] = message.subject
         mime.set_content(message.body)
+        if message.html:
+            mime.add_alternative(message.html, subtype="html")
         connect = smtplib.SMTP_SSL if self._security == "ssl" else smtplib.SMTP
         with connect(self._host, self._port, timeout=10) as smtp:
             if self._security == "starttls":

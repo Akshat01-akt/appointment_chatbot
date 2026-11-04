@@ -7,7 +7,11 @@ os.environ.setdefault(
 )
 os.environ.setdefault("REDIS_URL", "redis://localhost:6381/15")  # db 15 is flushed per test
 os.environ["EMAIL_BACKEND"] = "memory"
+os.environ["SMS_BACKEND"] = "memory"
 os.environ["WEB_BASE_URL"] = "http://localhost:3000"
+os.environ["VOICE_WEBHOOK_SECRET"] = "test-voice-secret"
+os.environ["EXOTEL_STREAM_KEY"] = "exotel-key"
+os.environ["EXOTEL_STREAM_TOKEN"] = "exotel-token"
 
 import subprocess  # noqa: E402
 import sys  # noqa: E402
@@ -27,6 +31,11 @@ from app.integrations.messaging.email import (  # noqa: E402
     EmailMessage,
     InMemoryEmailSender,
     get_email_sender,
+)
+from app.integrations.messaging.sms import (  # noqa: E402
+    InMemorySmsSender,
+    SmsMessage,
+    get_sms_sender,
 )
 from app.main import create_app  # noqa: E402
 
@@ -56,6 +65,9 @@ async def clean_state() -> None:
     sender = get_email_sender()
     assert isinstance(sender, InMemoryEmailSender)
     sender.outbox.clear()
+    texts = get_sms_sender()
+    assert isinstance(texts, InMemorySmsSender)
+    texts.outbox.clear()
     set_llm_override(None)
 
 
@@ -63,6 +75,13 @@ async def clean_state() -> None:
 def outbox() -> list[EmailMessage]:
     sender = get_email_sender()
     assert isinstance(sender, InMemoryEmailSender)
+    return sender.outbox
+
+
+@pytest.fixture
+def sms_outbox() -> list[SmsMessage]:
+    sender = get_sms_sender()
+    assert isinstance(sender, InMemorySmsSender)
     return sender.outbox
 
 

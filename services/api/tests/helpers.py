@@ -34,9 +34,19 @@ def token_from(outbox: list[EmailMessage], to: str, subject_contains: str) -> st
     raise AssertionError(f"no email to {to} matching {subject_contains!r}")
 
 
+def code_from(outbox: list[EmailMessage], to: str, subject_contains: str) -> str:
+    """The 6-digit code in the newest email to `to` whose subject contains the text."""
+    for message in reversed(outbox):
+        if message.to == to and subject_contains in message.subject:
+            match = re.search(r"\b(\d{6})\b", message.body)
+            assert match, message.body
+            return match.group(1)
+    raise AssertionError(f"no email to {to} matching {subject_contains!r}")
+
+
 async def verify_email(client: AsyncClient, outbox: list[EmailMessage], email: str) -> None:
-    token = token_from(outbox, email, "Verify")
-    response = await client.post("/api/v1/auth/verify-email", json={"token": token})
+    code = code_from(outbox, email, "Verify")
+    response = await client.post("/api/v1/auth/verify-email", json={"email": email, "code": code})
     assert response.status_code == 204, response.text
 
 

@@ -74,6 +74,10 @@ class ChatService:
             conversation = found
         return conversation, token, await self._handle_exclusively(conversation, text)
 
+    async def voice_message(self, conversation: Conversation, text: str) -> ChatResult:
+        """One thing a caller said. The call's conversation already exists."""
+        return await self._handle_exclusively(conversation, self.check_message(text))
+
     async def preview_message(
         self, conversation_id: uuid.UUID | None, text: str
     ) -> tuple[Conversation, ChatResult]:

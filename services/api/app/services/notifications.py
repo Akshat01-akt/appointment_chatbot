@@ -1,4 +1,4 @@
-"""Emails about appointments. Best effort: a mail problem must never undo a booking."""
+"""Emails and texts about appointments. Best effort: a problem must never undo a booking."""
 
 from typing import Literal
 
@@ -9,12 +9,19 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import get_settings
 from app.core.permissions import Role
 from app.integrations.messaging.email import EmailMessage, get_email_sender
+from app.integrations.messaging.sms import (
+    SmsMessage,
+    get_sms_sender,
+    normalize_phone,
+    reserve_sms,
+)
 from app.models.booking import Appointment, Customer
 from app.models.conversation import Conversation, Message, MessageRole
 from app.models.location import Location
 from app.models.organization import Membership, Organization
 from app.models.scheduling import Service, Staff
 from app.models.user import User
+from app.services.email_templates import build_message
 
 log = structlog.get_logger()
 
@@ -32,7 +39,91 @@ def _clock(moment: object) -> str:
     return f"{local:%A %d %B %Y} at {local.hour % 12 or 12}:{local:%M} {local:%p}"  # type: ignore[attr-defined]
 
 
+def _reference(appointment_id: object) -> str:
+    """A short, readable reference for the patient (the first 8 characters of the id)."""
+    short = str(appointment_id).replace("-", "")[:8].upper()
+    return f"{short[:4]}-{short[4:]}"
+
+
+async def _confirmation(
+    db: AsyncSession,
+    org: Organization,
+    appointment: Appointment,
+    customer: Customer,
+    service: Service,
+    staff: Staff,
+    branch: Location | None,
+    manage: str,
+) -> EmailMessage:
+    """The booking confirmation, in the clinic's own template (or the platform default)."""
+    from zoneinfo import ZoneInfo
+
+    local = appointment.start_at.astimezone(ZoneInfo(org.timezone))
+    return await build_message(
+        db,
+        org,
+        "appointment_confirmation",
+        str(customer.email),
+        {
+            "patient_name": customer.name,
+            "appointment_id": _reference(appointment.id),
+            "service_name": service.name,
+            "specialist_name": staff.name,
+            "appointment_date": f"{local:%A}, {local.day} {local:%B %Y}",
+            "appointment_time": f"{local.hour % 12 or 12}:{local:%M} {local:%p}",
+            "appointment_type": "In-person",
+            "clinic_address": (branch.address or "") if branch else "",
+            "manage_link": manage,
+        },
+    )
+
+
 async def notify_appointment(db: AsyncSession, appointment: Appointment, kind: Kind) -> None:
+    await _notify_email(db, appointment, kind)
+    await _notify_sms(db, appointment, kind)
+
+
+_SMS_LEAD = {
+    "booked": "appointment confirmed for",
+    "rescheduled": "appointment moved to",
+    "cancelled": "appointment cancelled (it was",
+}
+
+
+async def _notify_sms(db: AsyncSession, appointment: Appointment, kind: Kind) -> None:
+    """A short text to the number the patient gave, if they agreed to be contacted.
+
+    It names the clinic, time and reference, but not the doctor or treatment: the text passes
+    through a phone's message app and the SMS gateway.
+    """
+    try:
+        sender = get_sms_sender()
+        customer = await db.get(Customer, appointment.customer_id)
+        if sender is None or customer is None or customer.consent_given_at is None:
+            return
+        number = normalize_phone(customer.phone)
+        org = await db.get(Organization, appointment.organization_id)
+        if number is None or org is None:
+            return
+        from zoneinfo import ZoneInfo
+
+        local = appointment.start_at.astimezone(ZoneInfo(org.timezone))
+        when = f"{local:%a} {local.day} {local:%b}, {local.hour % 12 or 12}:{local:%M} {local:%p}"
+        ending = ")" if kind == "cancelled" else ""
+        manage = f"{get_settings().web_base_url.rstrip('/')}/book/{org.slug}/appointments"
+        body = (
+            f"{org.name}: {_SMS_LEAD[kind]} {when}{ending}. "
+            f"Ref {_reference(appointment.id)}. Manage: {manage}"
+        )
+        if not await reserve_sms():
+            log.warning("sms_allowance_used_up", appointment_id=str(appointment.id))
+            return
+        await sender.send(SmsMessage(to=number, body=body))
+    except Exception:  # noqa: BLE001 - never fail the booking over a text
+        log.exception("appointment_sms_failed", appointment_id=str(appointment.id))
+
+
+async def _notify_email(db: AsyncSession, appointment: Appointment, kind: Kind) -> None:
     try:
         customer = await db.get(Customer, appointment.customer_id)
         # Only people who agreed to be contacted, and only if we have an address.
@@ -54,8 +145,12 @@ async def notify_appointment(db: AsyncSession, appointment: Appointment, kind: K
             if branch
             else ""
         )
-        await get_email_sender().send(
-            EmailMessage(
+        if kind == "booked":
+            message = await _confirmation(
+                db, org, appointment, customer, service, staff, branch, manage
+            )
+        else:
+            message = EmailMessage(
                 organization_id=org.id,
                 to=customer.email,
                 subject=f"{subject} - {org.name}",
@@ -65,7 +160,7 @@ async def notify_appointment(db: AsyncSession, appointment: Appointment, kind: K
                     f"See, move or cancel it here: {manage}\n\n{org.name}"
                 ),
             )
-        )
+        await get_email_sender().send(message)
     except Exception:  # noqa: BLE001 - never fail the booking over an email
         log.exception("appointment_email_failed", appointment_id=str(appointment.id))
 

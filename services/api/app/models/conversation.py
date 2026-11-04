@@ -42,6 +42,7 @@ class ReceptionistConfig(IdTimestampMixin, Base):
 class ConversationChannel(StrEnum):
     WEB = "web"
     PREVIEW = "preview"  # staff testing the receptionist from the dashboard
+    VOICE = "voice"  # a phone call
 
 
 class ConversationStatus(StrEnum):

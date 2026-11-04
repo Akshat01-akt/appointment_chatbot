@@ -15,8 +15,8 @@ from app.schemas.auth import (
     MeOut,
     RegisterRequest,
     ResetPasswordRequest,
-    TokenRequest,
     UserOut,
+    VerifyEmailRequest,
 )
 from app.services.auth import AuthService
 
@@ -103,8 +103,8 @@ async def me(
 
 
 @router.post("/verify-email", status_code=status.HTTP_204_NO_CONTENT, dependencies=[limited])
-async def verify_email(data: TokenRequest, service: AuthService = Depends(_service)) -> None:
-    await service.verify_email(data.token)
+async def verify_email(data: VerifyEmailRequest, service: AuthService = Depends(_service)) -> None:
+    await service.verify_email(data.email, data.code)
 
 
 @router.post("/resend-verification", status_code=status.HTTP_204_NO_CONTENT, dependencies=[limited])
@@ -119,11 +119,11 @@ async def forgot_password(
     data: ForgotPasswordRequest, service: AuthService = Depends(_service)
 ) -> dict[str, str]:
     await service.forgot_password(data.email)
-    return {"message": "If an account exists for that email, a reset link is on its way."}
+    return {"message": "If an account exists for that email, a reset code is on its way."}
 
 
 @router.post("/reset-password", status_code=status.HTTP_204_NO_CONTENT, dependencies=[limited])
 async def reset_password(
     data: ResetPasswordRequest, service: AuthService = Depends(_service)
 ) -> None:
-    await service.reset_password(data.token, data.new_password)
+    await service.reset_password(data.email, data.code, data.new_password)

@@ -84,3 +84,33 @@ class EmailTokenRepository:
             .returning(EmailToken)
         )
         return result.scalar_one_or_none()
+
+    async def invalidate(self, user_id: uuid.UUID, purpose: EmailTokenPurpose) -> None:
+        """A new code replaces any earlier unused one of the same kind."""
+        await self.db.execute(
+            update(EmailToken)
+            .where(
+                EmailToken.user_id == user_id,
+                EmailToken.purpose == purpose,
+                EmailToken.used_at.is_(None),
+            )
+            .values(used_at=utcnow())
+        )
+
+    async def latest_active(
+        self, user_id: uuid.UUID, purpose: EmailTokenPurpose
+    ) -> EmailToken | None:
+        return (
+            await self.db.execute(
+                select(EmailToken)
+                .where(
+                    EmailToken.user_id == user_id,
+                    EmailToken.purpose == purpose,
+                    EmailToken.used_at.is_(None),
+                    EmailToken.expires_at > utcnow(),
+                )
+                .order_by(EmailToken.created_at.desc())
+                .limit(1)
+                .with_for_update()
+            )
+        ).scalar_one_or_none()

@@ -1,5 +1,7 @@
+import hmac
 import re
 import secrets
+import uuid
 from datetime import timedelta
 
 import structlog
@@ -16,7 +18,7 @@ from app.core.security import (
     new_token,
     verify_password,
 )
-from app.integrations.messaging.email import EmailMessage, EmailSender
+from app.integrations.messaging.email import EmailSender
 from app.models.location import Location
 from app.models.organization import Membership, Organization
 from app.models.user import EmailToken, EmailTokenPurpose, Session, User, UserStatus
@@ -29,8 +31,13 @@ from app.repositories.users import (
     utcnow,
 )
 from app.schemas.auth import RegisterRequest
+from app.services.email_templates import build_message
 
 log = structlog.get_logger()
+
+
+def _code_hash(token_id: uuid.UUID, code: str) -> str:
+    return hash_token(f"{token_id}:{code}")  # salted by the row id; tries are limited
 
 
 def _slugify(name: str) -> str:
@@ -101,12 +108,9 @@ class AuthService:
         await self.sessions.revoke(hash_token(raw_session))
         await self.db.commit()
 
-    async def verify_email(self, token: str) -> None:
-        record = await self.tokens.consume(hash_token(token), EmailTokenPurpose.VERIFY_EMAIL)
-        if record is None:
-            raise AppError(400, "invalid_token", "This link is invalid or has expired.")
-        user = await self.users.get(record.user_id)
-        if user is not None and user.email_verified_at is None:
+    async def verify_email(self, email: str, code: str) -> None:
+        user = await self._check_code(email, code, EmailTokenPurpose.VERIFY_EMAIL)
+        if user.email_verified_at is None:
             user.email_verified_at = utcnow()
         await self.db.commit()
 
@@ -117,31 +121,18 @@ class AuthService:
 
     async def forgot_password(self, email: str) -> None:
         """Always succeeds from the caller's view so accounts cannot be enumerated."""
-        user = await self.users.get_by_email(email)
+        user = await self.users.get_by_email(email.lower())
         if user is None or user.status != UserStatus.ACTIVE:
             return
-        raw = await self._issue_token(
-            user,
-            EmailTokenPurpose.RESET_PASSWORD,
-            timedelta(minutes=self.settings.password_reset_ttl_minutes),
-        )
+        code = await self._issue_code(user, EmailTokenPurpose.RESET_PASSWORD)
         await self.db.commit()
-        await self._send(
-            user.email,
-            "Reset your password",
-            f"Reset your password: {self.settings.web_base_url}/reset-password?token={raw}\n\n"
-            "If you did not ask for this, ignore this email.",
-        )
+        await self._send_code(user, "forgot_password", {"otp_code": code})
 
-    async def reset_password(self, token: str, new_password: str) -> None:
-        record = await self.tokens.consume(hash_token(token), EmailTokenPurpose.RESET_PASSWORD)
-        if record is None:
-            raise AppError(400, "invalid_token", "This link is invalid or has expired.")
-        user = await self.users.get(record.user_id)
-        if user is not None:
-            user.password_hash = hash_password(new_password)
-            await self.sessions.revoke_all_for_user(user.id)
-            await clear_login_failures(user.email)  # the owner proved they hold the inbox
+    async def reset_password(self, email: str, code: str, new_password: str) -> None:
+        user = await self._check_code(email, code, EmailTokenPurpose.RESET_PASSWORD)
+        user.password_hash = hash_password(new_password)
+        await self.sessions.revoke_all_for_user(user.id)
+        await clear_login_failures(user.email)  # the owner proved they hold the inbox
         await self.db.commit()
 
     async def _unique_slug(self, name: str) -> str:
@@ -164,33 +155,57 @@ class AuthService:
         )
         return raw
 
-    async def _issue_token(self, user: User, purpose: EmailTokenPurpose, ttl: timedelta) -> str:
-        raw = new_token()
+    async def _issue_code(self, user: User, purpose: EmailTokenPurpose) -> str:
+        await self.tokens.invalidate(user.id, purpose)
+        token_id, code = uuid.uuid4(), f"{secrets.randbelow(10**6):06d}"
         await self.tokens.add(
             EmailToken(
+                id=token_id,
                 user_id=user.id,
                 purpose=purpose,
-                token_hash=hash_token(raw),
-                expires_at=utcnow() + ttl,
+                token_hash=_code_hash(token_id, code),
+                expires_at=utcnow() + timedelta(minutes=self.settings.email_code_ttl_minutes),
             )
         )
-        return raw
+        return code
+
+    async def _check_code(self, email: str, code: str, purpose: EmailTokenPurpose) -> User:
+        """The user the code belongs to; the code is used up. Wrong tries are counted."""
+        wrong = AppError(400, "invalid_code", "That code is wrong or has expired.")
+        user = await self.users.get_by_email(email.lower())
+        row = await self.tokens.latest_active(user.id, purpose) if user else None
+        if user is None or row is None:
+            raise wrong
+        if row.attempts >= self.settings.email_code_max_attempts:
+            raise AppError(429, "too_many_attempts", "Too many wrong tries. Ask for a new code.")
+        if not hmac.compare_digest(row.token_hash, _code_hash(row.id, code)):
+            row.attempts += 1
+            await self.db.commit()  # the failed try must be counted even though we reject
+            raise wrong
+        row.used_at = utcnow()
+        return user
 
     async def _send_verification(self, user: User) -> None:
-        raw = await self._issue_token(
-            user,
-            EmailTokenPurpose.VERIFY_EMAIL,
-            timedelta(hours=self.settings.email_token_ttl_hours),
-        )
-        await self._send(
-            user.email,
-            "Verify your email",
-            f"Verify your email: {self.settings.web_base_url}/verify-email?token={raw}",
-        )
+        code = await self._issue_code(user, EmailTokenPurpose.VERIFY_EMAIL)
+        await self._send_code(user, "email_verification", {"verification_code": code})
 
-    async def _send(self, to: str, subject: str, body: str) -> None:
-        """Best effort: a mail failure must not fail the request (users can resend)."""
+    async def _send_code(self, user: User, kind: str, values: dict[str, str]) -> None:
+        """Best effort: a mail failure must not fail the request (users can ask for a new code).
+        The code itself is never logged."""
         try:
-            await self.email.send(EmailMessage(to=to, subject=subject, body=body))
+            rows = await self.memberships.for_user(user.id)
+            org = rows[0][1] if rows else None
+            message = await build_message(
+                self.db,
+                org,
+                kind,
+                user.email,
+                {
+                    "user_name": user.full_name,
+                    "expiry_minutes": str(self.settings.email_code_ttl_minutes),
+                    **values,
+                },
+            )
+            await self.email.send(message)
         except Exception:
-            log.exception("email_send_failed", subject=subject)
+            log.exception("email_send_failed", template=kind)

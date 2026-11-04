@@ -32,8 +32,17 @@ class ForgotPasswordRequest(BaseModel):
     email: EmailStr
 
 
+Code = Annotated[str, Field(pattern=r"^\d{6}$")]
+
+
+class VerifyEmailRequest(BaseModel):
+    email: EmailStr
+    code: Code
+
+
 class ResetPasswordRequest(BaseModel):
-    token: Annotated[str, Field(min_length=10, max_length=200)]
+    email: EmailStr
+    code: Code
     new_password: Password
 
 

@@ -25,6 +25,9 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+speech = [
+    "faster-whisper>=1.0",  # listens to callers; needs a model download on first use
+]
 dev = [
     "pytest>=8.3",
     "pytest-asyncio>=0.24",
@@ -39,6 +42,9 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
 include = ["app*"]
+
+[tool.setuptools.package-data]
+"app.integrations.telephony" = ["models/*.onnx"]  # the Silero voice-activity model
 
 [tool.ruff]
 line-length = 100

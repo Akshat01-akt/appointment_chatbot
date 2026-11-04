@@ -1,3 +1,6 @@
+import asyncio
+import re
+import time
 import uuid
 from dataclasses import dataclass
 
@@ -10,11 +13,14 @@ from app.core.permissions import Role
 from app.core.security import hash_password
 from app.db.session import get_engine
 from app.integrations.messaging.email import EmailMessage, InMemoryEmailSender, get_email_sender
+from app.models.booking import Customer
 from app.models.location import Location
 from app.models.notification import Notification, NotificationKind
 from app.models.organization import DoctorGrant, Membership, MembershipLocation
 from app.models.scheduling import Staff
 from app.models.user import User, UserStatus
+from app.repositories.notifications import NotificationRepository
+from app.services import staff_notifications
 from tests.api.test_dental_clinic_scenarios import TUESDAY, days_until
 from tests.dental_clinic import Clinic, build_dental_clinic
 from tests.helpers import PASSWORD, ClientFactory, local_start
@@ -147,6 +153,7 @@ async def test_other_clinics_never_hear_about_it(
     outbox.clear()
     await _patient_books(team, client_factory, outbox)
     assert "owner@rival.example" not in {m.to for m in outbox}
+    assert _who(await _rows(), team) == {"doctor", "owner", "granted"}  # positive control
     assert "stranger" not in _who(await _rows(), team)
 
 
@@ -216,10 +223,37 @@ async def test_booking_outside_a_receptionists_branch_or_grant_is_not_shared_wit
 ) -> None:
     await _patient_books(team, client_factory, outbox)
     who = _who(await _rows(), team)
+    assert {"doctor", "owner", "granted"} <= who  # positive control
     assert not who & {"ungranted", "annex"}
 
 
-async def test_a_failing_mail_sender_neither_fails_the_booking_nor_loses_the_bell_rows(
+STAFF_MAIL = {"doctor@smile-dental.example", OWNER, "granted@smile-dental.example"}
+
+
+async def _book_move_cancel(team: Team, patient: AsyncClient) -> None:
+    """Book, reschedule and cancel as a patient; each must succeed whatever happens to staff mail."""
+    day = days_until(TUESDAY)
+    r = await patient.post(
+        patient_url(team.clinic.slug),
+        json=visit(team.clinic, "root_canal", local_start(day, 12), "shah"),
+    )
+    assert r.status_code == 201, r.text
+    booked = r.json()
+    assert booked["id"] and booked["status"] == "confirmed" and booked["service_name"]
+    moved = await patient.post(
+        patient_url(team.clinic.slug, f"appointments/{booked['id']}/reschedule"),
+        json={"start_at": local_start(day, 15).isoformat()},
+    )
+    assert moved.status_code == 200, moved.text
+    assert moved.json()["id"] == booked["id"] and moved.json()["service_name"]
+    cancelled = await patient.post(
+        patient_url(team.clinic.slug, f"appointments/{booked['id']}/cancel"), json={}
+    )
+    assert cancelled.status_code == 200, cancelled.text
+    assert cancelled.json()["status"] == "cancelled" and cancelled.json()["service_name"]
+
+
+async def test_a_failing_mail_sender_neither_fails_the_action_nor_loses_the_bell_rows(
     team: Team,
     client_factory: ClientFactory,
     outbox: list[EmailMessage],
@@ -229,21 +263,138 @@ async def test_a_failing_mail_sender_neither_fails_the_booking_nor_loses_the_bel
     await sign_in(patient, team.clinic.slug, outbox)
     sender = get_email_sender()
     assert isinstance(sender, InMemoryEmailSender)
+    attempts: list[str] = []
 
     async def broken(message: EmailMessage) -> None:
+        attempts.append(message.to)
         raise ConnectionError("smtp down")
 
     monkeypatch.setattr(sender, "send", broken)
+    await _book_move_cancel(team, patient)
+    # Three events, each tried for all three staff addresses.
+    assert sorted(a for a in attempts if a in STAFF_MAIL) == sorted(list(STAFF_MAIL) * 3)
+    for kind in (
+        NotificationKind.APPOINTMENT_BOOKED,
+        NotificationKind.APPOINTMENT_RESCHEDULED,
+        NotificationKind.APPOINTMENT_CANCELLED,
+    ):
+        assert _who(await _rows(kind=kind), team) == {"doctor", "owner", "granted"}
+
+
+async def test_failing_bell_insert_does_not_break_booking_reschedule_or_cancel(
+    team: Team,
+    client_factory: ClientFactory,
+    outbox: list[EmailMessage],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    patient = client_factory()
+    await sign_in(patient, team.clinic.slug, outbox)
+
+    async def broken(self: NotificationRepository, rows: list[Notification]) -> None:
+        raise RuntimeError("insert failed")
+
+    monkeypatch.setattr(NotificationRepository, "add_many", broken)
+    outbox.clear()
+    await _book_move_cancel(team, patient)
+    assert await _rows() == []
+    # The rows failed but mail is still tried, once per event per person.
+    assert [m.to for m in outbox].count(OWNER) == 3
+
+
+async def test_a_hanging_mail_server_is_cut_off_and_the_rows_exist(
+    team: Team,
+    client_factory: ClientFactory,
+    outbox: list[EmailMessage],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    patient = client_factory()
+    await sign_in(patient, team.clinic.slug, outbox)
+    sender = get_email_sender()
+    assert isinstance(sender, InMemoryEmailSender)
+    original = sender.send
+
+    async def hang(message: EmailMessage) -> None:
+        if message.to in STAFF_MAIL:
+            await asyncio.sleep(30)
+        await original(message)
+
+    monkeypatch.setattr(sender, "send", hang)
+    monkeypatch.setattr(staff_notifications, "EMAIL_TIMEOUT_SECONDS", 0.2)
+    started = time.monotonic()
     r = await patient.post(
         patient_url(team.clinic.slug),
         json=visit(team.clinic, "root_canal", local_start(days_until(TUESDAY), 12), "shah"),
     )
     assert r.status_code == 201
+    assert time.monotonic() - started < 5  # 3 x 0.2 s of cut-off mail, not 3 x 30 s
     assert _who(await _rows(kind=NotificationKind.APPOINTMENT_BOOKED), team) == {
         "doctor",
         "owner",
         "granted",
     }
+
+
+async def test_a_staff_member_booking_is_skipped_as_the_actor(
+    team: Team, outbox: list[EmailMessage]
+) -> None:
+    clinic = team.clinic
+    r = await clinic.client.post(
+        "/api/v1/appointments",
+        json=clinic.booking(
+            "root_canal", local_start(days_until(TUESDAY), 12), staff_id=clinic.doctors["shah"]
+        ),
+    )
+    assert r.status_code == 201, r.text
+    rows = await _rows(kind=NotificationKind.APPOINTMENT_BOOKED)
+    assert _who(rows, team) == {"doctor", "granted"}
+    assert OWNER not in {m.to for m in outbox}
+
+
+async def test_hostile_patient_names_cannot_inject_headers_or_blow_the_limits(
+    team: Team, client_factory: ClientFactory, outbox: list[EmailMessage]
+) -> None:
+    # The API rejects such names, so plant them straight in the database (old or imported data).
+    clinic = team.clinic
+    day = days_until(TUESDAY)
+    hostile = {
+        "a@example.com": "Priya\r\nBcc: attacker@example.com\u2028Subject: pwned",
+        "b@example.com": "N" * 200,
+    }
+    for hour, email in ((12, "a@example.com"), (15, "b@example.com")):
+        r = await clinic.client.post(
+            "/api/v1/appointments",
+            json=clinic.booking(
+                "root_canal",
+                local_start(day, hour),
+                staff_id=clinic.doctors["shah"],
+                customer={"name": "Plain", "email": email, "consent": True},
+            ),
+        )
+        assert r.status_code == 201, r.text
+        async with AsyncSession(get_engine()) as db:
+            await db.execute(
+                update(Customer).where(Customer.email == email).values(name=hostile[email])
+            )
+            await db.commit()
+        moved = await clinic.client.post(
+            f"/api/v1/appointments/{r.json()['id']}/reschedule",
+            json={"start_at": local_start(day + 2, hour).isoformat()},
+        )
+        assert moved.status_code == 200, moved.text
+        assert moved.json()["service_name"]
+    rows = await _rows(kind=NotificationKind.APPOINTMENT_RESCHEDULED)
+    assert len(rows) == 4
+    for row in rows:
+        for text in (row.title, row.body):
+            assert not re.search(r"[\r\n\u2028\u2029]", text)
+        assert len(row.title) <= 200 and len(row.body) <= 1000
+    staff_mails = [m for m in outbox if m.to in STAFF_MAIL]
+    assert staff_mails
+    for mail in staff_mails:
+        assert not re.search(r"[\r\n\u2028\u2029]", mail.subject)
+        assert len(mail.subject) <= 260
+        for line in mail.body.splitlines():
+            assert not line.startswith(("Bcc:", "Subject:"))
 
 
 async def test_inactive_user_gets_nothing(
@@ -294,3 +445,8 @@ async def test_one_event_never_makes_two_rows_for_the_same_user(
     rows = await _rows()
     assert len(rows) == len({r.user_id for r in rows})
     assert [m.to for m in outbox].count(OWNER) == 1
+
+
+async def test_clean_collapses_whitespace_and_caps_length() -> None:
+    assert staff_notifications.clean("  a\r\nb\t c\x00d  ") == "a b c d"
+    assert len(staff_notifications.clean("N" * 5000)) == 120

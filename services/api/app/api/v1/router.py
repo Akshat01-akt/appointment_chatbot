@@ -4,6 +4,7 @@ from app.api.v1.endpoints import (
     appointments,
     auth,
     conversations,
+    email_templates,
     health,
     knowledge,
     locations,
@@ -17,6 +18,7 @@ from app.api.v1.endpoints import (
     receptionist,
     services,
     staff,
+    voice,
 )
 
 # Ops endpoints live at the root for orchestrators; business APIs live under /api/v1.
@@ -27,6 +29,7 @@ v1_router = APIRouter(prefix="/api/v1")
 v1_router.include_router(auth.router)
 v1_router.include_router(organizations.router)
 v1_router.include_router(mail_settings.router)
+v1_router.include_router(email_templates.router)
 v1_router.include_router(locations.router)
 v1_router.include_router(masters.router)
 v1_router.include_router(services.router)
@@ -39,3 +42,4 @@ v1_router.include_router(public.router)
 v1_router.include_router(patient.router)
 v1_router.include_router(portal.router)
 v1_router.include_router(notifications.router)
+v1_router.include_router(voice.router)
