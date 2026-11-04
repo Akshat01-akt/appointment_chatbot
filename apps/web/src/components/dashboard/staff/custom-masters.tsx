@@ -101,7 +101,7 @@ function SpecialtyForm({ onDone }: { onDone: () => void }) {
             <Field id={`sp-s-${i}-name`} label="Starter service name" error={errors.starters?.[i]?.name?.message} {...register(`starters.${i}.name`)} />
             <Field id={`sp-s-${i}-desc`} label="Description (optional)" {...register(`starters.${i}.description`)} />
             <Field id={`sp-s-${i}-min`} label="Minutes" inputMode="numeric" error={errors.starters?.[i]?.minutes?.message} {...register(`starters.${i}.minutes`)} />
-            <button type="button" className="justify-self-start text-sm underline" onClick={() => starters.remove(i)}>Remove starter service</button>
+            <Button type="button" variant="danger-outline" size="sm" className="justify-self-start" onClick={() => starters.remove(i)}>Remove starter service</Button>
           </div>
         ))}
         <Button type="button" variant="secondary" className="justify-self-start" onClick={() => starters.append({ name: "", description: "", minutes: "20" })}>

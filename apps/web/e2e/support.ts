@@ -115,6 +115,22 @@ export async function signInCode(address: string, spent?: string): Promise<strin
   return code;
 }
 
+/** The 6-digit code in the newest email to `address` whose subject contains `subjectPart`. */
+export async function mailCode(address: string, subjectPart: string, spent?: string): Promise<string> {
+  let code = "";
+  await expect
+    .poll(
+      async () => {
+        const latest = (await mailsTo(address)).find((m) => m.subject.toLowerCase().includes(subjectPart.toLowerCase()));
+        code = latest?.text.match(/\b(\d{6})\b/)?.[1] ?? "";
+        return code === spent ? "" : code;
+      },
+      { message: `a ${subjectPart} code emailed to ${address}`, timeout: 15_000 },
+    )
+    .toMatch(/^\d{6}$/);
+  return code;
+}
+
 export async function waitForMail(address: string, subjectPart: string) {
   let found: { subject: string; text: string } | undefined;
   await expect

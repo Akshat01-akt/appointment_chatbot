@@ -1,9 +1,10 @@
 "use client";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import Link from "next/link";
+import { motion } from "motion/react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
+import { LinkButton } from "@/components/ui/button";
 import { ApiError } from "@/lib/api";
 import { patientApi, patientKeys, useCatalog } from "@/lib/patient-api";
 import {
@@ -227,7 +228,7 @@ export function TalkHero({ slug }: { slug: string }) {
       onClick={toggleTalk}
       aria-pressed={listening}
       aria-label={listening ? "Listening… tap to stop" : `Talk to ${name}`}
-      className={`btn inline-flex shrink-0 items-center justify-center gap-3 rounded-full font-bold shadow-lg ${
+      className={`btn mic inline-flex shrink-0 items-center justify-center gap-3 rounded-full font-bold shadow-lg ${listening ? "mic-live" : ""} ${
         chatting ? "h-11 w-11" : "mt-8 px-10 py-5 font-display text-xl"
       } ${
         listening
@@ -261,12 +262,9 @@ export function TalkHero({ slug }: { slug: string }) {
       {chatting ? (
         <div className="flex items-center justify-between gap-3 pb-2">
           <h1 className="font-display text-xl font-bold">Chat with {name}</h1>
-          <Link
-            href={`/book/${slug}?form=1`}
-            className="text-sm text-slate underline underline-offset-4 hover:text-ink"
-          >
+          <LinkButton href={`/book/${slug}?form=1`} variant="secondary" size="sm">
             Book without chat
-          </Link>
+          </LinkButton>
         </div>
       ) : null}
 
@@ -298,7 +296,7 @@ export function TalkHero({ slug }: { slug: string }) {
         ) : (
           <div className="flex flex-col items-center text-center">
             <h1 className="font-display text-3xl font-bold tracking-tight sm:text-4xl">
-              How can we help you today?
+              <span className="gradient-text">How can we help you today?</span>
             </h1>
             <p className="mt-2 text-slate">
               Tell {name} what you need and she&apos;ll find the right doctor
@@ -314,10 +312,14 @@ export function TalkHero({ slug }: { slug: string }) {
                   Our doctors
                 </h2>
                 <ul className="flex flex-wrap gap-2">
-                  {doctors.map((d) => (
-                    <li
+                  {doctors.map((d, i) => (
+                    <motion.li
                       key={d.id}
-                      className="rounded-xl border border-line bg-surface px-3 py-2 text-sm"
+                      initial={{ opacity: 0, y: 12, scale: 0.95 }}
+                      animate={{ opacity: 1, y: 0, scale: 1 }}
+                      whileHover={{ y: -3 }}
+                      transition={{ type: "spring", stiffness: 300, damping: 24, delay: 0.3 + i * 0.07 }}
+                      className="glow rounded-xl border border-line bg-surface px-3 py-2 text-sm"
                     >
                       <span className="font-semibold">{d.name}</span>
                       <span className="block text-xs text-slate">
@@ -325,17 +327,14 @@ export function TalkHero({ slug }: { slug: string }) {
                           .filter(Boolean)
                           .join(" · ")}
                       </span>
-                    </li>
+                    </motion.li>
                   ))}
                 </ul>
               </section>
             ) : null}
-            <Link
-              href={`/book/${slug}?form=1`}
-              className="mt-8 text-sm text-slate underline underline-offset-4 hover:text-ink"
-            >
+            <LinkButton href={`/book/${slug}?form=1`} variant="secondary" className="mt-8">
               Book without chat
-            </Link>
+            </LinkButton>
           </div>
         )}
       </div>
@@ -343,6 +342,7 @@ export function TalkHero({ slug }: { slug: string }) {
       <div className="shrink-0 border-t border-line bg-bg/80 pt-2">
         <p role="status" className="min-h-6 text-center text-sm text-slate">
           {STATUS[mode]}
+          {mode === "thinking" ? <span aria-hidden className="typing-dots ml-2 align-middle"><i /><i /><i /></span> : null}
         </p>
         {problem ? (
           <p
@@ -387,7 +387,7 @@ export function TalkHero({ slug }: { slug: string }) {
             <button
               type="submit"
               disabled={mode === "thinking" || !draft.trim()}
-              className="btn rounded-full bg-btn px-5 py-3 font-semibold text-on-btn hover:bg-btn-hover disabled:opacity-50"
+              className="btn rounded-full bg-btn px-6 py-3 font-semibold text-on-btn shadow-sm hover:bg-btn-hover disabled:opacity-50"
             >
               Send
             </button>

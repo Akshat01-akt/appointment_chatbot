@@ -9,7 +9,7 @@ import { DashboardNav } from "@/components/dashboard/nav";
 import { Backdrop } from "@/components/ui/backdrop";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Brand } from "@/components/ui/brand";
-import { Button } from "@/components/ui/button";
+import { Button, LinkButton } from "@/components/ui/button";
 import { ApiError, api, setActiveOrganization } from "@/lib/api";
 import { useMe } from "@/lib/queries";
 import { roleLabels } from "@/lib/types";
@@ -19,13 +19,16 @@ function VerifyBanner() {
   const resend = useMutation({ mutationFn: () => api("/auth/resend-verification", { method: "POST" }) });
   return (
     <div className="bg-hold-soft px-4 py-2 text-center text-sm text-hold" role="status">
-      Verify your email to invite teammates. We sent a link to your inbox.{" "}
+      Verify your email to invite teammates. We sent a 6-digit code to your inbox.{" "}
+      <LinkButton href="/verify-email" size="sm">
+        Enter code
+      </LinkButton>{" "}
       {resend.isSuccess ? (
         "Sent again."
       ) : (
-        <button type="button" className="font-semibold underline" onClick={() => resend.mutate()} disabled={resend.isPending}>
+        <Button type="button" variant="secondary" size="sm" onClick={() => resend.mutate()} disabled={resend.isPending}>
           Resend email
-        </button>
+        </Button>
       )}
     </div>
   );
@@ -71,10 +74,10 @@ export function SessionGate({ children }: { children: React.ReactNode }) {
   const membership = data.memberships[0];
   return (
     <>
-      <Backdrop className="backdrop-calm" />
+      <Backdrop className="backdrop-live" />
       {data.user.email_verified ? null : <VerifyBanner />}
       <div className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-4 px-4 py-4 lg:flex-row lg:gap-8 lg:px-6">
-        <aside className="shrink-0 border-b border-line pb-3 lg:w-52 lg:border-b-0 lg:pb-0">
+        <aside className="glass-side shrink-0 rounded-2xl p-3 lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:w-56 lg:self-start lg:overflow-y-auto">
           <div className="mb-3 lg:mb-6">
             <Brand href="/dashboard" />
           </div>
@@ -87,20 +90,15 @@ export function SessionGate({ children }: { children: React.ReactNode }) {
           </div>
           <DashboardNav />
           <ThemeToggle className="mt-4" />
-          <button
-            type="button"
-            onClick={() => logout.mutate()}
-            disabled={logout.isPending}
-            className="mt-4 px-3 text-sm text-slate hover:underline"
-          >
+          <Button type="button" variant="secondary" size="sm" className="mt-4" onClick={() => logout.mutate()} disabled={logout.isPending}>
             Log out
-          </button>
+          </Button>
         </aside>
         <main key={pathname} className="page-in min-w-0 flex-1 pb-10">
           {membership ? (
             children
           ) : (
-            <p className="rounded-lg border border-dashed border-line p-4 text-slate">
+            <p className="panel border-dashed! p-4 text-slate">
               You aren&apos;t part of an organization yet. Open the invitation link from your email to join one, or{" "}
               <Link href="/register" className="underline">create your own</Link>.
             </p>

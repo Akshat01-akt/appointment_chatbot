@@ -1,10 +1,10 @@
 "use client";
 
-import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
 
 import { BookingFlow } from "@/components/patient/booking-flow";
 import { TalkHero } from "@/components/patient/talk-hero";
+import { LinkButton } from "@/components/ui/button";
 
 export default function BookPage() {
   const { slug } = useParams<{ slug: string }>();
@@ -12,12 +12,9 @@ export default function BookPage() {
   if (!form) return <TalkHero slug={slug} />;
   return (
     <>
-      <Link
-        href={`/book/${slug}`}
-        className="mb-4 inline-block text-sm text-slate underline underline-offset-4 hover:text-ink"
-      >
+      <LinkButton href={`/book/${slug}`} variant="secondary" size="sm" className="mb-4">
         Talk or type with Maya instead
-      </Link>
+      </LinkButton>
       <BookingFlow slug={slug} />
     </>
   );

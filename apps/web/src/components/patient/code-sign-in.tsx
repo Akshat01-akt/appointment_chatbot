@@ -82,7 +82,7 @@ export function CodeSignIn({
   }
 
   return (
-    <div className="rounded-xl border border-line bg-bg/60 p-4">
+    <div className="panel p-4">
       <p className="text-sm text-slate">{intro ?? "We email you a 6-digit code to confirm it's you. No password needed."}</p>
       <div className="mt-3 space-y-3">
         <Field
@@ -112,17 +112,12 @@ export function CodeSignIn({
               <Button type="button" disabled={busy || code.length !== 6} onClick={verify}>
                 {busy ? "Checking…" : "Verify code"}
               </Button>
-              <button
-                type="button"
-                disabled={wait > 0 || busy}
-                onClick={sendCode}
-                className="text-sm font-medium text-booked disabled:text-slate"
-              >
+              <Button type="button" variant="ghost" size="sm" disabled={wait > 0 || busy} onClick={sendCode}>
                 {wait > 0 ? `Send again in ${wait}s` : "Send a new code"}
-              </button>
-              <button type="button" onClick={() => setSent(false)} className="text-sm text-slate underline">
+              </Button>
+              <Button type="button" variant="secondary" size="sm" onClick={() => setSent(false)}>
                 Use a different email
-              </button>
+              </Button>
             </div>
           </>
         ) : (

@@ -2,6 +2,7 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { motion } from "motion/react";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
@@ -57,30 +58,40 @@ export function TeamSection({ canView, canInvite }: { canView: boolean; canInvit
       ) : members.isError ? (
         <FormMessage>{members.error.message}</FormMessage>
       ) : (
-        <ul className="divide-y divide-line rounded-lg border border-line bg-surface">
-          {members.data.map((m) => (
-            <li key={m.user_id}>
+        <ul className="divide-y divide-line panel">
+          {members.data.map((m, i) => (
+            <motion.li
+              key={m.user_id}
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.35, delay: i * 0.06, ease: [0.2, 0.7, 0.2, 1] }}
+              className="row-hover"
+            >
               <div className="flex flex-wrap items-center justify-between gap-2 p-4">
-                <div>
-                  <p className="font-semibold">{m.full_name}</p>
-                  <p className="text-sm text-slate">{m.email}</p>
+                <div className="flex items-center gap-3">
+                  <span aria-hidden className="avatar" data-active>{m.full_name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join("")}</span>
+                  <div>
+                    <p className="font-semibold">{m.full_name}</p>
+                    <p className="text-sm text-slate">{m.email}</p>
+                  </div>
                 </div>
                 <div className="flex items-center gap-3">
                   <span className="text-sm">{roleLabels[m.role]}</span>
                   {canInvite && m.user_id !== me?.user.id && canAssign(actorRole, m.role) ? (
-                    <button
+                    <Button
                       type="button"
-                      className="text-sm font-medium underline"
+                      variant="secondary"
+                      size="sm"
                       aria-expanded={open === m.user_id}
                       onClick={() => setOpen(open === m.user_id ? null : m.user_id)}
                     >
                       {open === m.user_id ? "Close" : "Manage access"}
-                    </button>
+                    </Button>
                   ) : null}
                 </div>
               </div>
               {open === m.user_id ? <MemberAccess key={m.role} member={m} actorRole={actorRole} /> : null}
-            </li>
+            </motion.li>
           ))}
         </ul>
       )}
@@ -92,7 +103,7 @@ export function TeamSection({ canView, canInvite }: { canView: boolean; canInvit
             setSentTo(null);
             invite.mutate(values);
           })}
-          className="grid max-w-xl gap-4"
+          className="form-stagger grid max-w-xl gap-4"
           noValidate
         >
           <h3 className="font-display text-lg font-bold">Invite someone</h3>

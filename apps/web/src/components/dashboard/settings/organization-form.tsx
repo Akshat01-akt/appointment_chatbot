@@ -58,7 +58,7 @@ export function OrganizationForm({ organization, canEdit }: { organization: Orga
         setSaved(false);
         save.mutate(values);
       })}
-      className="grid max-w-xl gap-4"
+      className="form-stagger grid max-w-xl gap-4"
       noValidate
     >
       {formError ? <FormMessage>{formError}</FormMessage> : null}

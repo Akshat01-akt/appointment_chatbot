@@ -193,7 +193,46 @@ npx playwright show-report           # open the last HTML report; failures keep 
   `SMTP_HOST=mailpit SMTP_PORT=1025 SMTP_USERNAME= SMTP_PASSWORD= SMTP_SECURITY=none docker compose up -d --build api worker`
 - Registration is limited to 10 a minute and sign-in codes to 10 a minute per address: wait a minute between
   full runs, or a test fails with "Too many requests".
+- Voice test (`e2e/voice-calls.spec.ts`) signs call events itself: start the containers with
+  `VOICE_WEBHOOK_SECRET=e2e-voice-secret docker compose up -d --force-recreate api worker` (or set `E2E_VOICE_SECRET`
+  to your own secret; `E2E_API_URL` defaults to http://localhost:8000).
+- To also try the Exotel stream locally add `EXOTEL_STREAM_KEY=e2e-key EXOTEL_STREAM_TOKEN=e2e-token` to that command; a
+  WebSocket client then connects to `ws://localhost:8000/api/v1/voice/exotel/stream` with `Authorization: Basic base64(e2e-key:e2e-token)`.
 - Override `E2E_BASE_URL` / `E2E_MAILPIT_URL` to point at another stack.
+
+## Voice, speech and text messages
+All of this is off by default (`fake` / `none` settings) and set in the root `.env`; recreate with
+`docker compose up -d --force-recreate api worker` after changing it.
+
+- **Exotel stream:** in the Voicebot applet set the stream URL to
+  `wss://<EXOTEL_STREAM_KEY>:<EXOTEL_STREAM_TOKEN>@<your host>/api/v1/voice/exotel/stream?sample-rate=8000`
+  (both env vars must be set or every stream is refused). The called number must match a phone line added in
+  Dashboard > Calls. `VOICE_MAX_CALL_SECONDS` (1800) ends a stream that runs too long.
+- **Detecting speech:** `VOICE_VAD=silero` uses the Silero neural detector (model file kept in
+  `services/api/app/integrations/telephony/models/`, MIT, needs `onnxruntime`) so beeps, fans and street noise do not
+  count as talking; default `energy` is a loudness threshold. If Silero cannot load, a call falls back to `energy` and
+  logs `silero_vad_unavailable`. 8 and 16 kHz only; a 24 kHz stream uses `energy`.
+- **Listening, English:** `VOICE_STT=faster_whisper` (install with `pip install ".[speech]"`; the model downloads on first
+  use; `WHISPER_MODEL` base, `WHISPER_DEVICE` cpu|cuda|auto, `WHISPER_COMPUTE_TYPE` int8). The API Docker image does not
+  include the `speech` extra yet.
+- **Listening, Hindi:** `VOICE_STT=indic` sends Hindi to IndicConformer and every other language to faster-whisper. The
+  model is gated: accept its conditions at huggingface.co/ai4bharat/indic-conformer-600m-multilingual, create a read
+  token, put `HF_TOKEN=...` in `.env`, then `docker compose --profile speech up -d --build stt` (service on
+  `127.0.0.1:8101`, `GET /health` shows `model_loaded`). The 2.4 GB model downloads into the `stt_models` volume on first
+  start, pinned to `STT_MODEL_REVISION`, and loads in the background (about 2.4 GiB of memory). `STT_DECODING` is `rnnt`
+  (default, more accurate) or `ctc` (faster). `STT_SERVICE_URL` (default `http://stt:8101`), `STT_TIMEOUT_SECONDS`.
+- **Speaking:** `VOICE_TTS=indic` (English and Hindi). Download `en.zip` and `hi.zip` from the AI4Bharat/Indic-TTS
+  `v1-checkpoints-release` page and unzip them into `services/tts/models/` (so `services/tts/models/en/fastpitch/...`),
+  then `docker compose --profile speech up -d --build tts` (service on `127.0.0.1:8100`, `GET /health` lists installed
+  languages; first request loads the model, 4-8 s, later ones about 2 s). `TTS_SPEAKER` female|male (default female),
+  `TTS_SERVICE_URL` (default `http://tts:8100`), `TTS_TIMEOUT_SECONDS`. Otherwise `VOICE_TTS` stays `fake` (tones).
+- **Text messages** (booking confirmed, rescheduled, cancelled): `SMS_BACKEND=textbee` + `TEXTBEE_API_KEY` (textbee.dev
+  dashboard, after linking an Android phone with the TextBee app; `TEXTBEE_DEVICE_ID` optional). The API refuses to start
+  with `textbee` and no key. Free plan is 50 a day and 300 a month, so `SMS_DAILY_LIMIT` (45) and `SMS_MONTHLY_LIMIT` (280)
+  stop sending first; counts live in Redis (`sms:day:*`, `sms:month:*`). Tests use `SMS_BACKEND=memory`.
+- **Backend tests with the `.env` database password:**
+  `PW=$(grep '^POSTGRES_PASSWORD' .env | cut -d= -f2- | tr -d ' ')` then export `DATABASE_URL` with that password in place of
+  `change-me` (see Backend checks above).
 
 ## Everything at once (typical dev loop)
 ```bash
@@ -203,13 +242,45 @@ cd apps/web && npm run dev                   # web on :3000, in a second termina
 Register at http://localhost:3000/register; the verification email appears in Mailpit
 (http://localhost:8025).
 
-## Mobile app (Flutter) — `apps/mobile` (not started; default template)
+## Mobile apps (Flutter) — `apps/mobile` (patient app and clinic staff app)
+Two apps from one project: the **patient app** (`lib/main.dart`) and the **clinic staff app** (`lib/main_staff.dart`, owners, admins, doctors, receptionists). On Android they are two flavors with different package names, so both can be installed on one phone.
 ```bash
 cd apps/mobile
-flutter pub get && flutter analyze && flutter test
-flutter run -d chrome        # or any connected device
+flutter pub get && flutter analyze && flutter test        # 252 tests (patient 80, staff 172), no device or API needed
+
+# run on a connected phone or emulator (the API must be on :8000)
+flutter run --flavor patient                              # the patient app
+flutter run --flavor staff -t lib/main_staff.dart         # the clinic staff app
+flutter run --flavor staff -t lib/main_staff.dart --dart-define=API_BASE_URL=http://192.168.1.20:8000   # a real phone: your computer's LAN address
+
+# debug APKs (build/app/outputs/flutter-apk/)
+flutter build apk --debug --flavor patient
+flutter build apk --debug --flavor staff -t lib/main_staff.dart
 ```
-It is deliberately separate from the website (`apps/web`) and will be developed later.
+The apps talk to the API directly (no web proxy). Default address: `http://10.0.2.2:8000` on the Android emulator (that is how it reaches your computer), `http://localhost:8000` elsewhere; override with `--dart-define=API_BASE_URL=...`. Debug builds allow plain HTTP; release builds need HTTPS.
+
+**Patient app:** on first start the patient enters or scans a clinic code (the part after `/book/` in the booking link; its QR code works). **Staff app:** log in with a clinic account (or register a clinic, or register and paste an invitation link to join one); the session is the same httpOnly cookie the website uses, kept on the phone. What a role sees and may change copies the backend's permission list (`services/api/app/core/permissions.py`); if that list changes, update `lib/staff/core/permissions.dart` and its test.
+
+### Trying the apps on a real phone before the website is deployed
+`localhost` only means something on the computer itself; on a phone it is the phone. So the phone must use your computer's **network address**. The website already forwards `/api/v1/*` to the API, so the phone only needs the website's port (3000); the API port stays private on `127.0.0.1`.
+```bash
+ifconfig | grep 'inet ' | grep -v 127.0.0.1   # your computer's Wi-Fi address, e.g. 192.168.1.20 (the interface is en0 on some Macs, en1 on others); the phone must be on the SAME Wi-Fi
+docker compose up -d                         # API, database, ... as usual
+cd apps/web
+echo 'NEXT_PUBLIC_SITE_URL=http://192.168.1.20:3000' >> .env.local   # booking link and QR use this address, not localhost
+npm run dev -- -H 0.0.0.0                    # the website, reachable from the phone
+```
+- **Patient app:** open the dashboard (Receptionist > booking link), scan its QR code with the app. The QR now holds `http://192.168.1.20:3000/book/<code>`; the app takes the server address from it, so nothing else is set. Or type the clinic code and the address under *Server address*.
+- **Staff app:** on the log in screen open *Server address*, enter `http://192.168.1.20:3000`, then log in. The address is remembered.
+- **Sign-in codes and booking emails need a working mail server.** Locally that is Mailpit (http://localhost:8025), which only works if the API container has `SMTP_HOST=mailpit`. If a code request fails with "Something went wrong on our side", check `docker exec ai-receptionist-api-1 printenv | grep SMTP`: `SMTP_HOST=localhost` (a leftover shell variable overriding `.env`) breaks it. Restart with `SMTP_HOST=mailpit SMTP_PORT=1025 SMTP_SECURITY=none SMTP_USERNAME= SMTP_PASSWORD= docker compose up -d api worker`.
+- Debug builds take about 12 seconds to open on a mid-range phone (the native splash stays up meanwhile); a release build (`flutter build apk --release --flavor ...`) is much faster.
+- A link that says `localhost` is refused by the app with an explanation; the Android emulator reaches your computer at `http://10.0.2.2:3000` instead.
+- Plain `http` works in debug builds only. If the phone cannot connect, check the computer's firewall allows port 3000 and that both are on the same network (guest Wi-Fi often blocks device-to-device traffic). A tunnel (for example `cloudflared tunnel --url http://localhost:3000`) gives an `https` address that works from anywhere: use it as `NEXT_PUBLIC_SITE_URL` and as the server address.
+
+### After the website is deployed
+Set `NEXT_PUBLIC_SITE_URL` to the public address (for example `https://clinic.example.com`) when building the website. The booking link and QR then carry it, the patient app reads it from the QR, and staff type it once on the log in screen (or build the apps with `--dart-define=API_BASE_URL=https://clinic.example.com` so it is already filled in). The website must serve `/api/v1/*` on the same address (it does through its proxy) and use `https`.
+
+Structure (both apps): `lib/app/` is shared (API client, theme, widgets, patient app); the staff app is `lib/staff/{core,data,modules/<feature>/{bindings,controllers,views},routes,services,widgets}`. iOS flavors are not set up. Voice, push notifications and the staff app's mail settings, email templates and file upload are not built.
 
 ## Reset / troubleshooting
 ```bash

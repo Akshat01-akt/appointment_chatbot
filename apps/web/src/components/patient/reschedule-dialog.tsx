@@ -78,7 +78,7 @@ export function RescheduleDialog({
 
   return (
     <dialog ref={ref} className="sheet m-auto w-[min(34rem,calc(100vw-2rem))]" aria-labelledby="move-title" onClose={close}>
-      <div className="max-h-[calc(100dvh-3rem)] overflow-y-auto rounded-3xl bg-surface p-6 shadow-2xl">
+      <div className="panel max-h-[calc(100dvh-3rem)] overflow-y-auto rounded-3xl! bg-surface p-6 shadow-2xl">
         {appointment ? (
           <>
             <h2 id="move-title" className="font-display text-xl font-bold">

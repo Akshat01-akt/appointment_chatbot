@@ -54,16 +54,16 @@ function Editor({ staffId, initial, canEdit }: { staffId: string; initial: Weekl
                   <span className="text-slate">to</span>
                   <input aria-label={`${name} end`} type="time" value={r.end_time} disabled={!canEdit} onChange={(e) => update(index, { end_time: e.target.value })} className="rounded-md border border-line bg-surface px-2 py-1.5 text-sm" />
                   {canEdit ? (
-                    <button type="button" className="text-sm text-danger underline" onClick={() => { setSaved(false); setRules((all) => all.filter((_, i) => i !== index)); }} aria-label={`Remove ${name} interval`}>
+                    <Button type="button" variant="danger-outline" size="sm" onClick={() => { setSaved(false); setRules((all) => all.filter((_, i) => i !== index)); }} aria-label={`Remove ${name} interval`}>
                       Remove
-                    </button>
+                    </Button>
                   ) : null}
                 </div>
               ))}
               {canEdit ? (
-                <button type="button" className="justify-self-start text-sm underline" onClick={() => { setSaved(false); setRules((all) => [...all, { weekday, start_time: "09:00", end_time: "17:00" }]); }}>
+                <Button type="button" variant="ghost" size="sm" className="justify-self-start" onClick={() => { setSaved(false); setRules((all) => [...all, { weekday, start_time: "09:00", end_time: "17:00" }]); }}>
                   {day.length ? "Add a split shift" : `Add hours for ${name}`}
-                </button>
+                </Button>
               ) : null}
             </div>
           </div>

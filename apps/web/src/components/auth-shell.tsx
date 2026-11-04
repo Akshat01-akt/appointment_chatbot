@@ -1,3 +1,4 @@
+import { TiltCard } from "@/components/animations/TiltCard";
 import { Backdrop } from "@/components/ui/backdrop";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Brand } from "@/components/ui/brand";
@@ -18,10 +19,14 @@ export function AuthShell({
         <Brand />
         <ThemeToggle />
       </div>
-      <h1 className="mt-8 font-display text-3xl font-bold tracking-tight">{title}</h1>
-      <p className="mt-2 text-slate">{subtitle}</p>
-      <div className="rise mt-6 rounded-xl border border-line bg-surface/85 p-5 shadow-sm backdrop-blur-sm" style={{ "--d": 2 } as React.CSSProperties}>
-        {children}
+      <h1 className="rise mt-8 font-display text-3xl font-bold tracking-tight" style={{ "--d": 0 } as React.CSSProperties}>
+        <span className="gradient-text">{title}</span>
+      </h1>
+      <p className="rise mt-2 text-slate" style={{ "--d": 1 } as React.CSSProperties}>{subtitle}</p>
+      <div className="rise mt-6" style={{ "--d": 2 } as React.CSSProperties}>
+        <TiltCard max={3} className="rounded-2xl">
+          <div className="auth-card animated-border rounded-2xl bg-surface/80 p-6 shadow-lg backdrop-blur-md">{children}</div>
+        </TiltCard>
       </div>
     </main>
   );
@@ -31,7 +36,7 @@ export function FormMessage({ children, tone = "error" }: { children: React.Reac
   return (
     <p
       role={tone === "error" ? "alert" : "status"}
-      className={`rounded-md px-3 py-2 text-sm ${tone === "error" ? "bg-danger/10 text-danger" : "bg-booked-soft text-ink"}`}
+      className={`msg-in rounded-md px-3 py-2 text-sm ${tone === "error" ? "msg-error bg-danger/10 text-danger" : "bg-booked-soft text-ink"}`}
     >
       {children}
     </p>

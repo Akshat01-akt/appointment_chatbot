@@ -37,9 +37,12 @@ export default function ReceptionistPage() {
   return (
     <>
       <PageHeader title="Receptionist" description="How it talks, what it says when stuck, and a place to try it." />
-      <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-surface p-4">
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-3 panel p-4">
         <div>
-          <p className="font-semibold">{statusText[c.status]}</p>
+          <p className="flex items-center gap-2 font-semibold">
+            <span aria-hidden className="live-dot" data-state={c.status} />
+            {statusText[c.status]}
+          </p>
           {org.data ? <p className="text-sm text-slate">Public name: <code>{org.data.slug}</code></p> : null}
         </div>
         {canEdit ? (

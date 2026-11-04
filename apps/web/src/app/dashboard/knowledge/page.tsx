@@ -1,8 +1,10 @@
 "use client";
 
 import { useMutation } from "@tanstack/react-query";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 
+import { drop } from "@/components/animations/presets";
 import { FormMessage } from "@/components/auth-shell";
 import { PageHeader } from "@/components/dashboard/page-header";
 import { AddKnowledge } from "@/components/dashboard/knowledge/add-forms";
@@ -31,17 +33,28 @@ export default function KnowledgePage() {
       ) : docs.isError ? (
         <FormMessage>{docs.error.message}</FormMessage>
       ) : docs.data.length === 0 ? (
-        <p className="rounded-lg border border-dashed border-line p-4 text-slate">
-          Nothing here yet. Add the questions customers ask most, your policies, or upload a price list.
-        </p>
+        <div className="panel flex items-center gap-4 border-dashed! p-5 text-slate">
+          <span aria-hidden className="empty-orb" />
+          <p>Nothing here yet. Add the questions customers ask most, your policies, or upload a price list.</p>
+        </div>
       ) : (
-        <ul className="divide-y divide-line rounded-lg border border-line bg-surface">
-          {docs.data.map((d) => <DocRow key={`${d.id}-${d.status}-${d.chunk_count}`} doc={d} />)}
+        <ul className="divide-y divide-line panel">
+          {docs.data.map((d, i) => <DocRow key={`${d.id}-${d.status}-${d.chunk_count}`} index={i} doc={d} />)}
         </ul>
       )}
 
       <div className="mt-6">
-        {adding ? <AddKnowledge onDone={() => setAdding(false)} /> : <Button onClick={() => setAdding(true)}>Add knowledge</Button>}
+        <AnimatePresence mode="wait" initial={false}>
+          {adding ? (
+            <motion.div key="form" {...drop}>
+              <AddKnowledge onDone={() => setAdding(false)} />
+            </motion.div>
+          ) : (
+            <motion.div key="add" {...drop}>
+              <Button onClick={() => setAdding(true)}>Add knowledge</Button>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
 
       <section aria-labelledby="try" className="mt-10 max-w-2xl">
@@ -60,10 +73,16 @@ export default function KnowledgePage() {
           ) : (
             <ul className="mt-3 grid gap-2">
               {search.data.map((h, i) => (
-                <li key={i} className="rounded-md border border-line bg-surface p-3 text-sm">
+                <motion.li
+                  key={i}
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.3, delay: i * 0.08 }}
+                  className="glow rounded-md border border-line bg-surface p-3 text-sm"
+                >
                   <p className="font-semibold">{h.title}</p>
                   <p className="mt-1 text-slate">{h.text}</p>
-                </li>
+                </motion.li>
               ))}
             </ul>
           )

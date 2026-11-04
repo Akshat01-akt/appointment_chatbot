@@ -1,12 +1,13 @@
 "use client";
 
 import QRCode from "qrcode";
+import { motion } from "motion/react";
 import { useEffect, useState } from "react";
 
 import { Button, LinkButton } from "@/components/ui/button";
 
 export function BookingLink({ slug, live }: { slug: string; live: boolean }) {
-  const link = `${window.location.origin}/book/${slug}`;
+  const link = `${process.env.NEXT_PUBLIC_SITE_URL?.replace(/\/$/, "") || window.location.origin}/book/${slug}`;
   const [qr, setQr] = useState<string>();
   const [copied, setCopied] = useState(false);
 
@@ -25,12 +26,21 @@ export function BookingLink({ slug, live }: { slug: string; live: boolean }) {
   }
 
   return (
-    <section aria-labelledby="booking-link" className="mb-6 flex flex-wrap items-center gap-6 rounded-lg border border-line bg-surface p-4">
+    <section aria-labelledby="booking-link" className="mb-6 flex flex-wrap items-center gap-6 panel p-4">
       {qr ? (
-        // eslint-disable-next-line @next/next/no-img-element -- a generated data URL, nothing to optimise
-        <img src={qr} alt="QR code for your booking link" width={112} height={112} className="rounded-md border border-line bg-white" />
+        <motion.img
+          src={qr}
+          alt="QR code for your booking link"
+          width={112}
+          height={112}
+          initial={{ opacity: 0, scale: 0.8, rotate: -6 }}
+          animate={{ opacity: 1, scale: 1, rotate: 0 }}
+          whileHover={{ scale: 1.08, rotate: 2 }}
+          transition={{ type: "spring", stiffness: 260, damping: 18 }}
+          className="rounded-md border border-line bg-white shadow-md"
+        />
       ) : (
-        <div className="h-28 w-28 rounded-md border border-line" />
+        <div className="skeleton h-28 w-28 rounded-md border border-line" />
       )}
       <div className="min-w-0 flex-1">
         <h2 id="booking-link" className="font-semibold">Your booking link</h2>

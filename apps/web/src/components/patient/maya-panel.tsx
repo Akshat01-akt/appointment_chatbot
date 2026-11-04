@@ -1,5 +1,6 @@
 "use client";
 
+import { motion } from "motion/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
@@ -29,7 +30,13 @@ export const fromHistory = (m: ChatMessage): Line => ({ id: m.id, from: roleToFr
 export function Bubble({ line }: { line: Line }) {
   const mine = line.from === "me";
   return (
-    <div className={`swap-in flex flex-col ${mine ? "items-end" : "items-start"}`}>
+    <motion.div
+      initial={{ opacity: 0, y: 10, scale: 0.92 }}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
+      transition={{ type: "spring", stiffness: 400, damping: 28 }}
+      style={{ transformOrigin: mine ? "right bottom" : "left bottom" }}
+      className={`flex flex-col ${mine ? "items-end" : "items-start"}`}
+    >
       {line.from === "team" ? <span className="mb-0.5 px-1 text-xs font-medium text-slate">Team</span> : null}
       <p
         className={`max-w-[85%] whitespace-pre-wrap rounded-2xl px-3 py-2 text-sm ${
@@ -38,7 +45,7 @@ export function Bubble({ line }: { line: Line }) {
       >
         {line.text}
       </p>
-    </div>
+    </motion.div>
   );
 }
 
@@ -132,14 +139,14 @@ export function MayaPanel({ slug, open, onClose }: { slug: string; open: boolean
       aria-label={`Chat with ${name}`}
       aria-hidden={!open}
       hidden={!open}
-      className="fixed inset-x-3 bottom-20 z-40 flex max-h-[min(40rem,calc(100dvh-7rem))] flex-col overflow-hidden rounded-2xl border border-line bg-surface shadow-2xl sm:inset-x-auto sm:right-5 sm:w-96"
+      className="fixed inset-x-3 bottom-20 z-40 flex max-h-[min(40rem,calc(100dvh-7rem))] flex-col pop overflow-hidden rounded-2xl border border-line bg-surface shadow-2xl sm:inset-x-auto sm:right-5 sm:w-96"
     >
       <header className="flex items-center justify-between bg-booked px-4 py-3 text-on-booked">
         <div>
           <p className="font-display font-bold leading-tight">{name}</p>
           <p className="text-xs opacity-90">{widget.data?.business_name ?? "Virtual receptionist"}</p>
         </div>
-        <button type="button" onClick={onClose} aria-label="Close chat" className="grid h-8 w-8 place-items-center rounded-full hover:bg-black/10">
+        <button type="button" onClick={onClose} aria-label="Close chat" className="btn grid h-9 w-9 place-items-center rounded-full bg-white/15 transition-colors hover:bg-white/30">
           <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden>
             <path d="M6 6l12 12M18 6L6 18" />
           </svg>
@@ -206,18 +213,18 @@ export function MayaPanel({ slug, open, onClose }: { slug: string; open: boolean
             <button
               type="button"
               onClick={() => send("I'd like to book an appointment")}
-              className="rounded-full border border-line px-3 py-1 hover:border-booked"
+              className="btn rounded-full border border-line bg-surface px-3 py-1.5 shadow-sm hover:border-booked hover:bg-booked-soft"
             >
               Book a visit
             </button>
             <button
               type="button"
               onClick={() => send("I'd like to talk to a person")}
-              className="rounded-full border border-line px-3 py-1 hover:border-booked"
+              className="btn rounded-full border border-line bg-surface px-3 py-1.5 shadow-sm hover:border-booked hover:bg-booked-soft"
             >
               Talk to a person
             </button>
-            <Link href={`/book/${slug}/contact`} className="rounded-full border border-line px-3 py-1 hover:border-booked">
+            <Link href={`/book/${slug}/contact`} className="btn rounded-full border border-line bg-surface px-3 py-1.5 shadow-sm hover:border-booked hover:bg-booked-soft">
               Contact page
             </Link>
           </div>

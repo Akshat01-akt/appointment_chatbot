@@ -94,7 +94,7 @@ ai_receptionist/
 ├── docker-compose.yml
 ├── .github/workflows/
 ├── CLAUDE.md  AGENTS.md  README.md
-└── apps/mobile/              # Flutter app: default template only, developed later
+└── apps/mobile/              # Flutter: patient app (lib/main.dart) and clinic staff app (lib/main_staff.dart), GetX
 ```
 Create structure incrementally, not all at once.
 

@@ -4,7 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useState } from "react";
 
-import { Button } from "@/components/ui/button";
+import { Button, LinkButton } from "@/components/ui/button";
 import { ApiError } from "@/lib/api";
 import { patientApi, patientKeys, useCatalog, useMe, useMyAppointments } from "@/lib/patient-api";
 import type { PatientAppointment } from "@/lib/patient-types";
@@ -21,8 +21,10 @@ function Card({
   a,
   timeZone,
   onMove,
+  index,
 }: {
   slug: string;
+  index: number;
   a: PatientAppointment;
   timeZone: string;
   onMove: (a: PatientAppointment) => void;
@@ -49,7 +51,7 @@ function Card({
   }
 
   return (
-    <li className="swap-in rounded-2xl border border-line bg-surface p-4">
+    <li style={{ "--i": index } as React.CSSProperties} className="panel panel-hover stagger p-4">
       <div className="flex flex-wrap items-center gap-4">
         <div className="grid w-16 shrink-0 place-items-center rounded-xl bg-booked-soft py-2 text-center leading-tight">
           <span className="text-xs text-slate">{months[p.month - 1]}</span>
@@ -75,7 +77,7 @@ function Card({
           asking ? (
             <div className="swap-in flex items-center gap-2" role="group" aria-label="Confirm cancelling">
               <span className="text-sm">Cancel this visit?</span>
-              <Button type="button" disabled={busy} onClick={cancel} className="bg-danger! hover:bg-danger!">
+              <Button type="button" variant="danger" disabled={busy} onClick={cancel}>
                 {busy ? "Cancelling…" : "Yes, cancel"}
               </Button>
               <Button type="button" variant="secondary" onClick={() => setAsking(false)}>
@@ -97,9 +99,9 @@ function Card({
       {a.status === "confirmed" && !a.can_change ? (
         <p className="mt-3 text-sm text-slate">
           Online changes close 24 hours before a visit.{" "}
-          <Link href={`/book/${slug}/contact`} className="font-semibold text-booked underline">
+          <LinkButton href={`/book/${slug}/contact`} variant="ghost" size="sm" className="mx-1">
             Contact the clinic
-          </Link>{" "}
+          </LinkButton>
           to change this one.
         </p>
       ) : null}
@@ -154,9 +156,9 @@ export function AppointmentsView({ slug }: { slug: string }) {
           <h1 className="font-display text-3xl font-bold tracking-tight">My appointments</h1>
           <p className="mt-1 text-sm text-slate">Signed in as {me.data.email}</p>
         </div>
-        <button
+        <Button
           type="button"
-          className="text-sm font-semibold text-booked underline"
+          variant="secondary"
           onClick={async () => {
             await patientApi(slug).logout();
             queryClient.removeQueries({ queryKey: patientKeys.appointments(slug) });
@@ -164,7 +166,7 @@ export function AppointmentsView({ slug }: { slug: string }) {
           }}
         >
           Sign out
-        </button>
+        </Button>
       </div>
 
       {list.isPending ? <p role="status" className="py-8 text-center text-slate">Loading your visits…</p> : null}
@@ -178,20 +180,17 @@ export function AppointmentsView({ slug }: { slug: string }) {
         <>
           <h2 className="mb-3 mt-8 font-semibold">Upcoming</h2>
           {upcoming.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-line px-6 py-10 text-center">
+            <div className="panel stagger border-dashed! px-6 py-10 text-center">
               <p className="font-semibold">No upcoming visits</p>
               <p className="mt-1 text-sm text-slate">Book one and it will show up here.</p>
-              <Link
-                href={`/book/${slug}`}
-                className="btn mt-4 inline-flex rounded-md bg-btn px-4 py-2.5 text-sm font-semibold text-on-btn hover:bg-btn-hover"
-              >
+              <LinkButton href={`/book/${slug}`} className="mt-4">
                 Book a visit
-              </Link>
+              </LinkButton>
             </div>
           ) : (
             <ul className="space-y-3">
-              {upcoming.map((a) => (
-                <Card key={a.id} slug={slug} a={a} timeZone={timeZone} onMove={setMoving} />
+              {upcoming.map((a, i) => (
+                <Card key={a.id} index={i} slug={slug} a={a} timeZone={timeZone} onMove={setMoving} />
               ))}
             </ul>
           )}
@@ -199,8 +198,8 @@ export function AppointmentsView({ slug }: { slug: string }) {
             <>
               <h2 className="mb-3 mt-8 font-semibold">Earlier and cancelled</h2>
               <ul className="space-y-3 opacity-80">
-                {earlier.map((a) => (
-                  <Card key={a.id} slug={slug} a={a} timeZone={timeZone} onMove={setMoving} />
+                {earlier.map((a, i) => (
+                  <Card key={a.id} index={i} slug={slug} a={a} timeZone={timeZone} onMove={setMoving} />
                 ))}
               </ul>
             </>

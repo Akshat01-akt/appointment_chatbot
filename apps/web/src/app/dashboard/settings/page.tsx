@@ -1,6 +1,8 @@
 "use client";
 
+import { ScrollReveal } from "@/components/animations/ScrollReveal";
 import { PageHeader } from "@/components/dashboard/page-header";
+import { EmailTemplatesSection } from "@/components/dashboard/settings/email-templates-section";
 import { LocationsSection } from "@/components/dashboard/settings/locations-section";
 import { MailSection } from "@/components/dashboard/settings/mail-section";
 import { OrganizationForm } from "@/components/dashboard/settings/organization-form";
@@ -24,23 +26,39 @@ export default function SettingsPage() {
         <FormMessage>{organization.error.message}</FormMessage>
       ) : (
         <div className="grid gap-10">
-          <section aria-labelledby="business">
-            <h2 id="business" className="mb-3 font-display text-xl font-bold">Business</h2>
-            <OrganizationForm organization={organization.data} canEdit={canWrite(role, "organization")} />
-          </section>
-          <section aria-labelledby="team">
-            <h2 id="team" className="mb-3 font-display text-xl font-bold">Team</h2>
-            <TeamSection canView={canWrite(role, "members")} canInvite={canWrite(role, "members")} />
-          </section>
-          <section aria-labelledby="locations">
-            <h2 id="locations" className="mb-3 font-display text-xl font-bold">Locations</h2>
-            <LocationsSection canEdit={canWrite(role, "locations")} defaultTimezone={organization.data.timezone} />
-          </section>
-          {canWrite(role, "organization") ? (
-            <section aria-labelledby="mail">
-              <h2 id="mail" className="mb-3 font-display text-xl font-bold">Email</h2>
-              <MailSection timeZone={organization.data.timezone} />
+          <ScrollReveal>
+            <section aria-labelledby="business">
+              <h2 id="business" className="section-title mb-3 font-display text-xl font-bold">Business</h2>
+              <OrganizationForm organization={organization.data} canEdit={canWrite(role, "organization")} />
             </section>
+          </ScrollReveal>
+          <ScrollReveal>
+            <section aria-labelledby="team">
+              <h2 id="team" className="section-title mb-3 font-display text-xl font-bold">Team</h2>
+              <TeamSection canView={canWrite(role, "members")} canInvite={canWrite(role, "members")} />
+            </section>
+          </ScrollReveal>
+          <ScrollReveal>
+            <section aria-labelledby="locations">
+              <h2 id="locations" className="section-title mb-3 font-display text-xl font-bold">Locations</h2>
+              <LocationsSection canEdit={canWrite(role, "locations")} defaultTimezone={organization.data.timezone} />
+            </section>
+          </ScrollReveal>
+          {canWrite(role, "organization") ? (
+            <ScrollReveal>
+              <section aria-labelledby="mail">
+                <h2 id="mail" className="section-title mb-3 font-display text-xl font-bold">Email</h2>
+                <MailSection timeZone={organization.data.timezone} />
+              </section>
+            </ScrollReveal>
+          ) : null}
+          {canWrite(role, "organization") ? (
+            <ScrollReveal>
+              <section aria-labelledby="email-templates">
+                <h2 id="email-templates" className="section-title mb-3 font-display text-xl font-bold">Email templates</h2>
+                <EmailTemplatesSection />
+              </section>
+            </ScrollReveal>
           ) : null}
         </div>
       )}

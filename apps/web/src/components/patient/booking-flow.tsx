@@ -157,7 +157,7 @@ export function BookingFlow({ slug }: { slug: string }) {
                   type="button"
                   aria-pressed={serviceId === s.id}
                   onClick={() => pickService(s.id)}
-                  className={`rounded-xl border p-4 text-left transition-all duration-200 hover:-translate-y-0.5 hover:border-booked ${
+                  className={`choice glow relative rounded-xl border p-4 pr-10 text-left transition-all duration-200 hover:-translate-y-0.5 hover:border-booked hover:shadow-md active:scale-[0.98] ${
                     serviceId === s.id ? "border-booked bg-booked-soft" : "border-line bg-surface"
                   }`}
                 >
@@ -178,7 +178,7 @@ export function BookingFlow({ slug }: { slug: string }) {
                 type="button"
                 aria-pressed={doctorId === "any"}
                 onClick={() => pickDoctor("any")}
-                className={`rounded-xl border p-4 text-left transition-all duration-200 hover:-translate-y-0.5 hover:border-booked ${
+                className={`choice glow relative rounded-xl border p-4 pr-10 text-left transition-all duration-200 hover:-translate-y-0.5 hover:border-booked hover:shadow-md active:scale-[0.98] ${
                   doctorId === "any" ? "border-booked bg-booked-soft" : "border-line bg-surface"
                 }`}
               >
@@ -191,7 +191,7 @@ export function BookingFlow({ slug }: { slug: string }) {
                   type="button"
                   aria-pressed={doctorId === d.id}
                   onClick={() => pickDoctor(d.id)}
-                  className={`rounded-xl border p-4 text-left transition-all duration-200 hover:-translate-y-0.5 hover:border-booked ${
+                  className={`choice glow relative rounded-xl border p-4 pr-10 text-left transition-all duration-200 hover:-translate-y-0.5 hover:border-booked hover:shadow-md active:scale-[0.98] ${
                     doctorId === d.id ? "border-booked bg-booked-soft" : "border-line bg-surface"
                   }`}
                 >

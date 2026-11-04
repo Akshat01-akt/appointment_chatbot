@@ -75,7 +75,7 @@ export function BookingForm({
   }
 
   return (
-    <div className="grid gap-4 rounded-lg border border-line bg-surface p-4">
+    <div className="grid gap-4 panel p-4">
       <h2 className="font-display text-lg font-bold">New appointment</h2>
       {error ? <FormMessage>{error}</FormMessage> : null}
       <div className="grid gap-4 sm:grid-cols-3">

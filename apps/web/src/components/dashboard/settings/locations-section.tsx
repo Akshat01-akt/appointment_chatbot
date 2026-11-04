@@ -2,6 +2,7 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { motion } from "motion/react";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
@@ -59,25 +60,32 @@ export function LocationsSection({ canEdit, defaultTimezone }: { canEdit: boolea
           No locations yet. Add the place where customers visit you.
         </p>
       ) : (
-        <ul className="divide-y divide-line rounded-lg border border-line bg-surface">
-          {locations.data.map((l) => (
-            <li key={l.id} className="flex flex-wrap items-center justify-between gap-2 p-4">
+        <ul className="divide-y divide-line panel">
+          {locations.data.map((l, i) => (
+            <motion.li
+              key={l.id}
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.35, delay: i * 0.06, ease: [0.2, 0.7, 0.2, 1] }}
+              className="row-hover flex flex-wrap items-center justify-between gap-2 p-4"
+            >
               <div>
                 <p className="font-semibold">{l.name}</p>
                 <p className="text-sm text-slate">{[l.address, l.timezone].filter(Boolean).join(" · ")}</p>
               </div>
               {canEdit ? (
-                <button
+                <Button
                   type="button"
+                  variant="danger-outline"
+                  size="sm"
                   onClick={() => remove.mutate(l.id)}
                   disabled={remove.isPending}
-                  className="text-sm text-danger underline"
                   aria-label={`Delete ${l.name}`}
                 >
                   Delete
-                </button>
+                </Button>
               ) : null}
-            </li>
+            </motion.li>
           ))}
         </ul>
       )}
@@ -88,7 +96,7 @@ export function LocationsSection({ canEdit, defaultTimezone }: { canEdit: boolea
             setFormError(null);
             add.mutate(values);
           })}
-          className="grid max-w-xl gap-4"
+          className="form-stagger grid max-w-xl gap-4"
           noValidate
         >
           <h3 className="font-display text-lg font-bold">Add a location</h3>

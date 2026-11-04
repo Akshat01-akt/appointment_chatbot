@@ -69,7 +69,7 @@ export function ServiceForm({ service, onDone }: { service?: Service; onDone: ()
         setFormError(null);
         save.mutate(values);
       })}
-      className="grid gap-4 rounded-lg border border-line bg-surface p-4 sm:grid-cols-2"
+      className="form-stagger grid gap-4 panel p-4 sm:grid-cols-2"
       noValidate
     >
       <h3 className="font-display text-lg font-bold sm:col-span-2">{service ? `Edit ${service.name}` : "Add a service"}</h3>

@@ -17,8 +17,8 @@ export function Step({
   return (
     <section
       aria-labelledby={`step-${index}`}
-      className={`mb-3 rounded-2xl border bg-surface/90 transition-all duration-300 ${
-        open ? "border-booked shadow-[0_8px_28px_-14px_var(--booked)]" : "border-line"
+      className={`panel stagger mb-3 ${
+        open ? "border-booked! shadow-[0_8px_28px_-14px_var(--booked)]!" : ""
       } ${state === "locked" ? "opacity-60" : ""}`}
     >
       <h2 id={`step-${index}`} className="m-0">
@@ -33,7 +33,7 @@ export function Step({
             aria-hidden
             className={`grid h-7 w-7 shrink-0 place-items-center rounded-full border-2 text-sm font-semibold transition-colors duration-300 ${
               state === "done"
-                ? "border-booked bg-booked text-on-booked"
+                ? "pop border-booked bg-booked text-on-booked"
                 : open
                   ? "border-booked text-booked"
                   : "border-line text-slate"
@@ -45,7 +45,7 @@ export function Step({
           {state === "done" ? (
             <>
               <span className="ml-auto truncate text-sm text-slate">{value}</span>
-              <span className="shrink-0 text-sm font-semibold text-booked">Change</span>
+              <span className="shrink-0 rounded-lg bg-booked-soft px-3 py-1 text-sm font-semibold text-ink transition-colors hover:bg-booked hover:text-on-booked">Change</span>
             </>
           ) : null}
         </button>

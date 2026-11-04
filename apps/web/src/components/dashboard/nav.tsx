@@ -1,6 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
+import { motion } from "motion/react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
@@ -14,6 +15,7 @@ const items = [
   { href: "/dashboard/receptionist", label: "Receptionist" },
   { href: "/dashboard/knowledge", label: "Knowledge" },
   { href: "/dashboard/conversations", label: "Conversations" },
+  { href: "/dashboard/calls", label: "Calls" },
   { href: "/dashboard/settings", label: "Settings" },
 ];
 
@@ -36,10 +38,18 @@ export function DashboardNav() {
             key={item.href}
             href={item.href}
             aria-current={active ? "page" : undefined}
-            className={`nav-link whitespace-nowrap rounded-md px-3 py-2 text-sm font-medium ${
-              active ? "bg-booked-soft text-ink" : "text-slate hover:bg-bg hover:text-ink"
+            className={`nav-link isolate whitespace-nowrap rounded-md px-3 py-2 text-sm font-medium ${
+              active ? "text-ink" : "text-slate hover:bg-surface/70 hover:text-ink"
             }`}
           >
+            {active ? (
+              <motion.span
+                layoutId="dash-nav-pill"
+                aria-hidden
+                className="absolute inset-0 -z-10 rounded-md bg-booked-soft shadow-sm"
+                transition={{ type: "spring", stiffness: 380, damping: 30 }}
+              />
+            ) : null}
             {item.label}
             {item.href === "/dashboard/conversations" && count > 0 ? (
               <span

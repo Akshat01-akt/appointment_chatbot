@@ -1,24 +1,36 @@
 "use client";
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 
 import { FormMessage } from "@/components/auth-shell";
 import { SpecialtyFields } from "@/components/dashboard/staff/specialty-fields";
 import { TimeOff } from "@/components/dashboard/staff/time-off";
 import { WeeklyHours } from "@/components/dashboard/staff/weekly-hours";
+import { Button } from "@/components/ui/button";
 import { ApiError, api } from "@/lib/api";
 import { useSpecialties } from "@/lib/queries";
 import { canWrite } from "@/lib/types";
 import type { Role, Service, StaffMember } from "@/lib/types";
 
+const initials = (name: string) =>
+  name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => w[0]!.toUpperCase())
+    .join("");
+
 export function StaffCard({
+  index = 0,
   staff,
   services,
   timeZone,
   canEdit,
   role,
 }: {
+  index?: number;
   staff: StaffMember;
   services: Service[];
   timeZone: string;
@@ -66,29 +78,46 @@ export function StaffCard({
     update.mutate({ service_ids: on ? [...assigned, id] : assigned.filter((x) => x !== id) });
 
   return (
-    <li className="row-hover p-4">
+    <motion.li
+      initial={{ opacity: 0, y: 14 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.4, delay: index * 0.07, ease: [0.2, 0.7, 0.2, 1] }}
+      className="row-hover p-4"
+    >
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <p className="font-semibold">
-            {staff.name}
-            {staff.is_active ? "" : " (inactive)"}
-          </p>
-          <p className="text-sm text-slate">{[staff.title, offered.join(", ") || "No services assigned"].filter(Boolean).join(" · ")}</p>
+        <div className="flex items-center gap-3">
+          <span aria-hidden className="avatar" data-active={staff.is_active || undefined}>{initials(staff.name)}</span>
+          <div>
+            <p className="font-semibold">
+              {staff.name}
+              {staff.is_active ? "" : " (inactive)"}
+            </p>
+            <p className="text-sm text-slate">{[staff.title, offered.join(", ") || "No services assigned"].filter(Boolean).join(" · ")}</p>
+          </div>
         </div>
-        <button type="button" className="text-sm underline" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <Button type="button" variant={open ? "secondary" : "primary"} size="sm" aria-expanded={open} onClick={() => setOpen(!open)}>
           {open ? "Close" : canEdit ? `Manage ${staff.name}` : `View ${staff.name}`}
-        </button>
+        </Button>
       </div>
 
+      <AnimatePresence initial={false}>
       {open ? (
-        <div className="mt-4 grid gap-6 border-t border-line pt-4">
+        <motion.div
+          key="manage"
+          initial={{ height: 0, opacity: 0 }}
+          animate={{ height: "auto", opacity: 1 }}
+          exit={{ height: 0, opacity: 0 }}
+          transition={{ duration: 0.35, ease: [0.2, 0.7, 0.2, 1] }}
+          className="overflow-hidden"
+        >
+        <div className="form-stagger mt-4 grid gap-6 border-t border-line pt-4">
           {error ? <FormMessage>{error}</FormMessage> : null}
           <section aria-label={`Services for ${staff.name}`}>
             <h3 className="mb-2 font-display text-base font-bold">Services</h3>
             <div className="flex flex-wrap gap-4">
               {services.length === 0 ? <p className="text-sm text-slate">Add a service first.</p> : null}
               {services.map((s) => (
-                <label key={s.id} className="flex items-center gap-2 text-sm">
+                <label key={s.id} className="chip-check flex items-center gap-2 text-sm">
                   <input type="checkbox" checked={assigned.includes(s.id)} disabled={!canEdit || update.isPending} onChange={(e) => toggleService(s.id, e.target.checked)} />
                   {s.name}
                 </label>
@@ -114,14 +143,14 @@ export function StaffCard({
                   ))}
                 </ul>
                 <div className="mt-3 flex flex-wrap items-center gap-3">
-                  <button
+                  <Button
                     type="button"
-                    className="btn rounded-md border border-line bg-surface/80 px-3 py-2 text-sm font-semibold hover:bg-surface disabled:opacity-60"
+                    variant="secondary"
                     disabled={addStarters.isPending}
                     onClick={() => { setError(null); setAdded(null); addStarters.mutate(); }}
                   >
                     {addStarters.isPending ? "Adding…" : "Add starter services"}
-                  </button>
+                  </Button>
                   {added ? <p role="status" className="text-sm">{added}</p> : null}
                 </div>
               </div>
@@ -136,17 +165,19 @@ export function StaffCard({
             <TimeOff staffId={staff.id} timeZone={timeZone} canEdit={canEdit} />
           </section>
           {canEdit ? (
-            <div className="flex flex-wrap gap-4 text-sm">
-              <button type="button" className="underline" onClick={() => update.mutate({ is_active: !staff.is_active })}>
+            <div className="flex flex-wrap gap-3 border-t border-line pt-4">
+              <Button type="button" variant="ghost" onClick={() => update.mutate({ is_active: !staff.is_active })}>
                 {staff.is_active ? "Deactivate" : "Activate"} {staff.name}
-              </button>
-              <button type="button" className="text-danger underline" onClick={() => { setError(null); remove.mutate(); }}>
+              </Button>
+              <Button type="button" variant="danger-outline" onClick={() => { setError(null); remove.mutate(); }}>
                 Delete {staff.name}
-              </button>
+              </Button>
             </div>
           ) : null}
         </div>
+        </motion.div>
       ) : null}
-    </li>
+      </AnimatePresence>
+    </motion.li>
   );
 }

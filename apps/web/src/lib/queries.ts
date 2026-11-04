@@ -8,6 +8,7 @@ import type {
   ConversationDetail,
   ConversationStatus,
   ConversationSummary,
+  EmailSettings,
   KnowledgeDoc,
   ReceptionistConfig,
   Location,
@@ -21,6 +22,9 @@ import type {
   Specialty,
   StaffMember,
   TimeOff,
+  VoiceCallDetail,
+  VoiceCallList,
+  VoiceLine,
   WeeklyRule,
 } from "@/lib/types";
 
@@ -110,3 +114,20 @@ export const useMailSettings = (enabled: boolean) =>
     queryFn: () => api<MailSettings | null>("/organizations/me/mail"),
     enabled,
   });
+
+export const useEmailSettings = (enabled: boolean) =>
+  useQuery({
+    queryKey: ["email-settings"],
+    queryFn: () => api<EmailSettings>("/organizations/me/email-templates"),
+    enabled,
+  });
+
+
+export const useVoiceLines = () =>
+  useQuery({ queryKey: ["voice-lines"], queryFn: () => api<VoiceLine[]>("/voice/lines") });
+
+export const useVoiceCalls = () =>
+  useQuery({ queryKey: ["voice-calls"], queryFn: () => api<VoiceCallList>("/voice/calls"), refetchInterval: 15_000 });
+
+export const useVoiceCall = (id: string | null) =>
+  useQuery({ queryKey: ["voice-call", id], queryFn: () => api<VoiceCallDetail>(`/voice/calls/${id}`), enabled: id !== null });

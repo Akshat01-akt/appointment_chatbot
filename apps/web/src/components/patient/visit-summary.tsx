@@ -31,7 +31,7 @@ export function VisitSummary({
   onConfirm: () => void;
 }) {
   return (
-    <aside aria-label="Your visit" className="rounded-2xl border border-line bg-surface p-5 lg:sticky lg:top-24">
+    <aside aria-label="Your visit" className={`panel stagger p-5 lg:sticky lg:top-24 ${ready ? "animated-border" : ""}`}>
       <h2 className="font-display text-lg font-bold">Your visit</h2>
       <dl className="mt-2">
         <Row label="Treatment" value={service ? `${service.name} · ${service.duration_minutes} min` : undefined} />
@@ -44,7 +44,7 @@ export function VisitSummary({
           {error}
         </div>
       ) : null}
-      <Button className="mt-4 w-full py-3" disabled={!ready || busy} onClick={onConfirm}>
+      <Button className={`mt-4 w-full py-3 ${ready && !busy ? "cta-ready" : ""}`} disabled={!ready || busy} onClick={onConfirm}>
         {busy ? "Booking…" : "Confirm booking"}
       </Button>
       <p className="mt-3 text-center text-xs text-slate">

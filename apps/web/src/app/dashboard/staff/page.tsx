@@ -2,10 +2,12 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 
+import { drop } from "@/components/animations/presets";
 import { FormMessage } from "@/components/auth-shell";
 import { PageHeader } from "@/components/dashboard/page-header";
 import { CustomMasters } from "@/components/dashboard/staff/custom-masters";
@@ -65,23 +67,26 @@ export default function StaffPage() {
       ) : staff.isError ? (
         <FormMessage>{staff.error.message}</FormMessage>
       ) : staff.data.length === 0 ? (
-        <p className="rounded-lg border border-dashed border-line p-4 text-slate">
-          No staff yet. Add the people customers can book, then set their hours.
-        </p>
+        <div className="panel flex items-center gap-4 border-dashed! p-5 text-slate">
+          <span aria-hidden className="empty-orb" />
+          <p>No staff yet. Add the people customers can book, then set their hours.</p>
+        </div>
       ) : (
-        <ul className="divide-y divide-line rounded-lg border border-line bg-surface">
-          {staff.data.map((s) => (
-            <StaffCard key={s.id} staff={s} services={services.data ?? []} timeZone={timeZone} canEdit={canEdit} role={role} />
+        <ul className="divide-y divide-line panel">
+          {staff.data.map((s, i) => (
+            <StaffCard key={s.id} index={i} staff={s} services={services.data ?? []} timeZone={timeZone} canEdit={canEdit} role={role} />
           ))}
         </ul>
       )}
 
       {canEdit ? (
         <div className="mt-6">
+          <AnimatePresence mode="wait" initial={false}>
           {adding ? (
+            <motion.div key="form" {...drop}>
             <form
               onSubmit={handleSubmit((v) => { setFormError(null); add.mutate(v); })}
-              className="grid max-w-xl gap-4 rounded-lg border border-line bg-surface p-4"
+              className="form-stagger grid max-w-xl gap-4 panel p-4"
               noValidate
             >
               <h3 className="font-display text-lg font-bold">Add a staff member</h3>
@@ -100,9 +105,13 @@ export default function StaffPage() {
                 <Button type="button" variant="secondary" onClick={() => setAdding(false)}>Cancel</Button>
               </div>
             </form>
+            </motion.div>
           ) : (
-            <Button onClick={() => setAdding(true)}>Add a staff member</Button>
+            <motion.div key="add" {...drop}>
+              <Button onClick={() => setAdding(true)}>Add a staff member</Button>
+            </motion.div>
           )}
+          </AnimatePresence>
           {canWrite(role, "masters") ? <CustomMasters /> : null}
         </div>
       ) : (

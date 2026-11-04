@@ -51,7 +51,7 @@ export function ConfigForm({ config, canEdit }: { config: ReceptionistConfig; ca
   return (
     <form
       onSubmit={handleSubmit((v) => { setFormError(null); setSaved(false); save.mutate(v); })}
-      className="grid gap-4"
+      className="form-stagger grid gap-4"
       noValidate
     >
       {formError ? <FormMessage>{formError}</FormMessage> : null}

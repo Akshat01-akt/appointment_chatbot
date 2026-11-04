@@ -11,6 +11,8 @@ import { useAppointments, useMe, useOrganization, useServices, useStaff } from "
 import { canWrite } from "@/lib/types";
 import { addDays, formatDateTime, weekStart, zonedParts, zonedToUtc } from "@/lib/time";
 import { Loading } from "@/components/ui/loading";
+import { AnimatedNumber } from "@/components/animations/AnimatedNumber";
+import { TiltCard } from "@/components/animations/TiltCard";
 
 export default function OverviewPage() {
   const [loadedAt] = useState(() => new Date()); // fixed per visit, keeps rendering pure
@@ -55,12 +57,18 @@ export default function OverviewPage() {
       <PageHeader title="Overview" description="What's booked and who's working." />
       {canWrite(role, "services") ? <SetupChecklist /> : null}
       <BookingLinkBar />
-      <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-line bg-line lg:grid-cols-4">
+      <dl className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         {stats.map((s, i) => (
-          <div key={s.label} style={{ "--d": i } as React.CSSProperties} className="rise bg-surface p-4">
-            <dt className="text-sm text-slate">{s.label}</dt>
-            <dd className="mt-1 font-display text-3xl font-bold">{s.value}</dd>
-            <dd className="mt-1 text-sm text-slate">{s.note}</dd>
+          <div key={s.label} style={{ "--d": i } as React.CSSProperties} className="rise">
+            <TiltCard className="h-full rounded-2xl">
+              <div className="panel h-full p-4">
+                <dt className="text-sm text-slate">{s.label}</dt>
+                <dd className="mt-1 font-display text-4xl font-bold">
+                  <AnimatedNumber value={s.value} />
+                </dd>
+                <dd className="mt-1 text-sm text-slate">{s.note}</dd>
+              </div>
+            </TiltCard>
           </div>
         ))}
       </dl>
@@ -75,7 +83,7 @@ export default function OverviewPage() {
             Nothing booked yet. Add services, staff and their hours, then book the first appointment from the calendar.
           </p>
         ) : (
-          <ul className="divide-y divide-line rounded-lg border border-line bg-surface">
+          <ul className="divide-y divide-line panel">
             {upcoming.map((a, i) => (
               <li key={a.id} style={{ "--d": i + 4 } as React.CSSProperties} className="rise row-hover flex flex-wrap items-center justify-between gap-2 p-4">
                 <div>

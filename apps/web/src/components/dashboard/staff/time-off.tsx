@@ -51,7 +51,7 @@ export function TimeOff({ staffId, timeZone, canEdit }: { staffId: string; timeZ
       {list.isPending ? <Loading className="text-slate">Loading time off…</Loading> : null}
       {list.data?.length === 0 ? <p className="text-sm text-slate">No time off scheduled.</p> : null}
       {list.data?.length ? (
-        <ul className="divide-y divide-line rounded-lg border border-line bg-surface">
+        <ul className="divide-y divide-line panel">
           {list.data.map((t) => (
             <li key={t.id} className="flex flex-wrap items-center justify-between gap-2 p-3 text-sm">
               <span>
@@ -59,7 +59,7 @@ export function TimeOff({ staffId, timeZone, canEdit }: { staffId: string; timeZ
                 {t.reason ? ` · ${t.reason}` : ""}
               </span>
               {canEdit ? (
-                <button type="button" className="text-danger underline" onClick={() => remove.mutate(t.id)} aria-label="Remove time off">Remove</button>
+                <Button type="button" variant="danger-outline" size="sm" onClick={() => remove.mutate(t.id)} aria-label="Remove time off">Remove</Button>
               ) : null}
             </li>
           ))}

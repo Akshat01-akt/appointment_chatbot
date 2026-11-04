@@ -45,7 +45,7 @@ export function SlotPicker({
             aria-pressed={active}
             aria-label={`${formatTime(s.start_at, timeZone)}${who}`}
             onClick={() => onSelect(s)}
-            className={`rounded-md border px-3 py-1.5 text-sm ${active ? "border-booked bg-booked text-on-booked" : "border-line bg-surface hover:bg-bg"}`}
+            className={`rounded-xl border px-3 py-1.5 text-sm font-medium transition-all duration-150 hover:-translate-y-0.5 active:scale-95 ${active ? "border-booked bg-booked text-on-booked shadow" : "border-line bg-surface hover:border-booked hover:bg-booked-soft"}`}
           >
             {formatTime(s.start_at, timeZone)}
           </button>

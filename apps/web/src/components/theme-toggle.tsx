@@ -1,6 +1,7 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
+import { motion } from "motion/react";
+import { useId, useSyncExternalStore } from "react";
 
 import { readTheme, setTheme, subscribeTheme, type Theme } from "@/lib/theme";
 
@@ -28,7 +29,27 @@ const options: { value: Theme; label: string; icon: React.ReactNode }[] = [
   },
 ];
 
+/** Switches theme with a circular reveal growing from the clicked button (View Transitions API); plain switch elsewhere. */
+function switchTheme(next: Theme, e: React.MouseEvent<HTMLElement>) {
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (reduce || !("startViewTransition" in document)) return setTheme(next);
+  const r = e.currentTarget.getBoundingClientRect();
+  const x = r.left + r.width / 2;
+  const y = r.top + r.height / 2;
+  const radius = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
+  const t = (document as Document & { startViewTransition: (cb: () => void) => { ready: Promise<void> } }).startViewTransition(() => setTheme(next));
+  t.ready
+    .then(() =>
+      document.documentElement.animate(
+        { clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${radius}px at ${x}px ${y}px)`] },
+        { duration: 650, easing: "cubic-bezier(0.2, 0.7, 0.2, 1)", pseudoElement: "::view-transition-new(root)" },
+      ),
+    )
+    .catch(() => {});
+}
+
 export function ThemeToggle({ className = "" }: { className?: string }) {
+  const thumb = useId();
   const theme = useSyncExternalStore(subscribeTheme, readTheme, () => "system" as Theme);
   return (
     <div role="group" aria-label="Colour theme" className={`inline-flex rounded-full border border-line bg-surface p-0.5 ${className}`}>
@@ -39,14 +60,17 @@ export function ThemeToggle({ className = "" }: { className?: string }) {
           aria-pressed={theme === o.value}
           aria-label={`${o.label} theme`}
           title={`${o.label} theme`}
-          onClick={() => setTheme(o.value)}
-          className={`grid h-7 w-7 place-items-center rounded-full transition-colors ${
-            theme === o.value ? "bg-booked-soft text-ink" : "text-slate hover:text-ink"
+          onClick={(e) => switchTheme(o.value, e)}
+          className={`relative grid h-7 w-7 place-items-center rounded-full transition-colors ${
+            theme === o.value ? "text-ink" : "text-slate hover:text-ink"
           }`}
         >
-          <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+          {theme === o.value && (
+            <motion.span layoutId={thumb} className="absolute inset-0 rounded-full bg-booked-soft shadow-sm" transition={{ type: "spring", stiffness: 400, damping: 28 }} />
+          )}
+          <motion.svg whileHover={{ rotate: 15, scale: 1.15 }} whileTap={{ scale: 0.9 }} viewBox="0 0 24 24" className="relative h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
             {o.icon}
-          </svg>
+          </motion.svg>
         </button>
       ))}
     </div>

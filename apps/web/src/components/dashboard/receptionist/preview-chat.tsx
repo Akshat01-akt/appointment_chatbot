@@ -1,6 +1,7 @@
 "use client";
 
 import { useMutation } from "@tanstack/react-query";
+import { motion } from "motion/react";
 import { useRef, useState } from "react";
 
 import { FormMessage } from "@/components/auth-shell";
@@ -49,16 +50,17 @@ export function PreviewChat({ greeting, name }: { greeting: string; name: string
   }
 
   return (
-    <section aria-label="Preview chat" className="flex h-[32rem] flex-col rounded-lg border border-line bg-surface">
+    <section aria-label="Preview chat" className="flex h-[32rem] flex-col panel">
       <div className="flex items-center justify-between border-b border-line px-4 py-3">
         <h2 className="font-display text-lg font-bold">Try {name}</h2>
-        <button
+        <Button
           type="button"
-          className="text-sm underline"
+          variant="secondary"
+          size="sm"
           onClick={() => { setTurns([]); setConversationId(null); setStatus("ai"); setError(null); }}
         >
           Start over
-        </button>
+        </Button>
       </div>
       <p className="border-b border-line bg-hold-soft px-4 py-2 text-sm text-hold">
         This chat uses your real services and calendar. Appointments booked here are real.
@@ -66,7 +68,14 @@ export function PreviewChat({ greeting, name }: { greeting: string; name: string
       <div className="flex-1 space-y-3 overflow-y-auto p-4" aria-live="polite">
         <p className="max-w-[85%] rounded-lg border border-line bg-bg px-3 py-2 text-sm">{greeting}</p>
         {turns.map((t, i) => (
-          <div key={i} className={t.from === "you" ? "flex flex-col items-end" : "flex flex-col items-start"}>
+          <motion.div
+            key={i}
+            initial={{ opacity: 0, y: 12, scale: 0.92 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            transition={{ type: "spring", stiffness: 400, damping: 28 }}
+            style={{ transformOrigin: t.from === "you" ? "right bottom" : "left bottom" }}
+            className={t.from === "you" ? "flex flex-col items-end" : "flex flex-col items-start"}
+          >
             <p className={`max-w-[85%] rounded-lg px-3 py-2 text-sm ${t.from === "you" ? "bg-ink text-bg" : "border border-line bg-bg"}`}>
               {t.text}
             </p>
@@ -78,9 +87,9 @@ export function PreviewChat({ greeting, name }: { greeting: string; name: string
                 </ul>
               </details>
             ) : null}
-          </div>
+          </motion.div>
         ))}
-        {send.isPending ? <p className="text-sm text-slate" role="status">{name} is typing…</p> : null}
+        {send.isPending ? <p className="flex items-center gap-2 text-sm text-slate" role="status">{name} is typing… <span aria-hidden className="typing-dots"><i /><i /><i /></span></p> : null}
         {status === "human" ? <p className="text-sm text-hold">This conversation was handed to a team member.</p> : null}
         <div ref={endRef} />
       </div>

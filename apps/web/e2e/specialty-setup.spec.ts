@@ -1,7 +1,7 @@
 import { request as playwrightRequest, type Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 
-import { createClinic, expect, mailsTo, PASSWORD, test, WEB, type Clinic } from "./support";
+import { createClinic, expect, mailCode, mailsTo, PASSWORD, test, WEB, type Clinic } from "./support";
 
 type Named = { id: string; name: string };
 
@@ -118,12 +118,12 @@ test.describe("specialty and qualification setup", () => {
     const email = `reception-${randomUUID().slice(0, 8)}@example.com`;
     try {
       const doctorId = await addDoctor(clinic, "Dr Visible", await sharedId(clinic, "specialties", "Dermatologist"));
-      await clinic.owner.post("/api/v1/auth/verify-email", { data: { token: await mailToken(clinic.ownerEmail, "verify") } });
+      await clinic.owner.post("/api/v1/auth/verify-email", { data: { email: clinic.ownerEmail, code: await mailCode(clinic.ownerEmail, "verify") } });
       const invited = await clinic.owner.post("/api/v1/organizations/me/invitations", { data: { email, role: "receptionist" } });
       expect(invited.status()).toBe(201);
       const person = await playwrightRequest.newContext({ baseURL: WEB, extraHTTPHeaders: { Origin: WEB } });
       expect((await person.post("/api/v1/auth/register", { data: { email, password: PASSWORD, full_name: "Reception Person" } })).status()).toBe(201);
-      await person.post("/api/v1/auth/verify-email", { data: { token: await mailToken(email, "verify") } });
+      await person.post("/api/v1/auth/verify-email", { data: { email, code: await mailCode(email, "verify") } });
       expect((await person.post("/api/v1/invitations/accept", { data: { token: await mailToken(email, "invit") } })).status()).toBe(204);
       await person.dispose();
       const members = (await (await clinic.owner.get("/api/v1/organizations/me/members")).json()) as { user_id: string; email: string }[];

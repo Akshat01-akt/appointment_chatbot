@@ -81,7 +81,7 @@ export function SetupChecklist() {
   const next = steps.find((s) => !s.done);
 
   return (
-    <section aria-labelledby="setup" className="mb-6 rounded-lg border border-line bg-surface p-4">
+    <section aria-labelledby="setup" className="mb-6 panel p-4">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2 id="setup" className="font-display text-xl font-bold">Get ready for your first booking</h2>
         <p className="text-sm text-slate">{finished} of {steps.length} done</p>
@@ -94,7 +94,7 @@ export function SetupChecklist() {
         aria-valuenow={finished}
         className="mt-2 h-2 overflow-hidden rounded-full bg-line"
       >
-        <div className="h-full bg-btn transition-all" style={{ width: `${(finished / steps.length) * 100}%` }} />
+        <div className="progress-fill h-full transition-all duration-700" style={{ width: `${(finished / steps.length) * 100}%` }} />
       </div>
       <ol className="mt-3 divide-y divide-line">
         {steps.map((s) => (

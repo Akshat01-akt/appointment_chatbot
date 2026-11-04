@@ -208,3 +208,46 @@ export type MailSettings = {
   last_checked_at: string | null;
 };
 export type MailTestResult = { ok: boolean; sent_to: string; error: string | null };
+
+export type EmailBranding = {
+  clinic_name: string;
+  logo_url: string | null;
+  sender_name: string | null;
+  support_email: string | null;
+  clinic_phone: string | null;
+  clinic_address: string | null;
+  clinic_website: string | null;
+  primary_color: string | null;
+};
+export type EmailTemplate = {
+  type: string;
+  name: string;
+  subject: string;
+  body: string;
+  is_custom: boolean;
+  variables: string[];
+  required: string[];
+};
+export type EmailSettings = { branding: EmailBranding; templates: EmailTemplate[] };
+export type EmailPreview = { subject: string; text: string; html: string };
+
+
+export type VoiceLine = {
+  id: string;
+  phone_number: string;
+  transfer_number: string | null;
+  location_id: string | null;
+  language: "en" | "hi";
+  recording_enabled: boolean;
+  is_active: boolean;
+};
+export type VoiceCallRow = {
+  id: string;
+  conversation_id: string;
+  caller_number: string;
+  status: "in_progress" | "completed" | "handoff" | "emergency";
+  started_at: string;
+  duration_seconds: number;
+};
+export type VoiceCallList = { calls: VoiceCallRow[]; minutes_this_month: number };
+export type VoiceCallDetail = VoiceCallRow & { messages: { id: string; role: "customer" | "assistant" | "staff"; content: string }[] };

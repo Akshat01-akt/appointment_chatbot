@@ -8,7 +8,7 @@ test("an owner sets up the clinic's own mail account in Settings; the password i
   await expect(page).toHaveURL(/\/dashboard/);
 
   await page.goto("/dashboard/settings");
-  const section = page.getByRole("region", { name: "Email" });
+  const section = page.getByRole("region", { name: "Email", exact: true });
   await expect(section.getByRole("status", { name: "Mail status" })).toContainText("Not set up");
   await expect(section.getByRole("button", { name: "Send test email" })).toBeDisabled();
 
@@ -41,7 +41,7 @@ test("choosing another mail server asks for its details", async ({ page, clinic 
   await page.getByRole("button", { name: /log in/i }).click();
   await expect(page).toHaveURL(/\/dashboard/);
   await page.goto("/dashboard/settings");
-  const section = page.getByRole("region", { name: "Email" });
+  const section = page.getByRole("region", { name: "Email", exact: true });
   await expect(section.getByLabel("Mail server")).toHaveCount(0);
   await section.getByLabel("Mail provider").selectOption("custom");
   await expect(section.getByLabel("Mail server")).toBeVisible();

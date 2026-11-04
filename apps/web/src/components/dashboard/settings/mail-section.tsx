@@ -111,7 +111,8 @@ export function MailSection({ timeZone }: { timeZone: string }) {
         up, they are sent from our own address.
       </p>
 
-      <div className="rounded-lg border border-line bg-surface p-3 text-sm" role="status" aria-label="Mail status">
+      <div className="panel flex items-start gap-3 p-3 text-sm" role="status" aria-label="Mail status">
+        <span aria-hidden className="live-dot mt-1.5" data-state={!current ? "paused" : current.status === "ok" ? "published" : current.status === "failed" ? "failed" : "draft"} />
         {!current ? (
           <p>Not set up. Emails go out from the platform address.</p>
         ) : current.status === "ok" ? (
@@ -135,7 +136,7 @@ export function MailSection({ timeZone }: { timeZone: string }) {
           setTest(null);
           save.mutate(values);
         })}
-        className="grid gap-4"
+        className="form-stagger grid gap-4"
         noValidate
       >
         {formError ? <FormMessage>{formError}</FormMessage> : null}

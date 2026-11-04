@@ -1,8 +1,9 @@
 "use client";
 
+import { motion } from "motion/react";
 import Link from "next/link";
 import { useParams, usePathname, useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 
 import { Backdrop } from "@/components/ui/backdrop";
 import { ThemeToggle } from "@/components/theme-toggle";
@@ -17,6 +18,7 @@ export function PatientShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const catalog = useCatalog(slug);
   const form = useSearchParams().get("form") === "1";
+  const pill = useId();
   const [mayaOpen, setMayaOpen] = useState(false);
   // The booking page opens on Maya built in; the side panel stays on the form flow and the other pages.
   const onHome = pathname === `/book/${slug}` && !form;
@@ -55,7 +57,7 @@ export function PatientShell({ children }: { children: React.ReactNode }) {
 
   return (
     <PatientUiContext.Provider value={ui}>
-      <Backdrop className="backdrop-calm" />
+      <Backdrop className="backdrop-live" />
       <header className="sticky top-0 z-30 border-b border-line bg-bg/80 backdrop-blur-md">
         <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3 sm:px-6">
           <Link href={base} className="order-1 flex items-center gap-2 font-display text-lg font-bold">
@@ -75,10 +77,18 @@ export function PatientShell({ children }: { children: React.ReactNode }) {
                   key={t.href}
                   href={t.href}
                   aria-current={active ? "page" : undefined}
-                  className={`whitespace-nowrap rounded-full px-3 py-1.5 text-sm font-medium transition-colors ${
-                    active ? "bg-booked-soft text-ink" : "text-slate hover:bg-booked-soft/60 hover:text-ink"
+                  className={`relative isolate whitespace-nowrap rounded-full px-3 py-1.5 text-sm font-medium transition-colors ${
+                    active ? "text-ink" : "text-slate hover:-translate-y-0.5 hover:bg-booked-soft/60 hover:text-ink"
                   }`}
                 >
+                  {active ? (
+                    <motion.span
+                      layoutId={pill}
+                      aria-hidden
+                      className="absolute inset-0 -z-10 rounded-full bg-booked-soft shadow-sm ring-1 ring-booked/30"
+                      transition={{ type: "spring", stiffness: 400, damping: 30 }}
+                    />
+                  ) : null}
                   {t.label}
                 </Link>
               );
@@ -95,7 +105,7 @@ export function PatientShell({ children }: { children: React.ReactNode }) {
         type="button"
         onClick={() => setMayaOpen((o) => !o)}
         aria-expanded={mayaOpen}
-        className="btn fixed bottom-5 right-5 z-40 inline-flex items-center gap-2 rounded-full bg-btn px-5 py-3 text-sm font-semibold text-on-btn shadow-lg hover:bg-btn-hover"
+        className="btn fab fixed bottom-5 right-5 z-40 inline-flex items-center gap-2 rounded-full bg-btn px-5 py-3 text-sm font-semibold text-on-btn shadow-lg hover:bg-btn-hover pop"
       >
         <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
           <path d="M21 12a8 8 0 01-11.6 7.1L4 20l1-4.6A8 8 0 1121 12z" />

@@ -2,6 +2,7 @@
 
 import { useQueryClient } from "@tanstack/react-query";
 
+import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { patientApi, patientKeys } from "@/lib/patient-api";
 import type { PatientMe } from "@/lib/patient-types";
@@ -25,20 +26,21 @@ export function DetailsStep({
   return (
     <div className="space-y-4">
       {me ? (
-        <p className="swap-in flex flex-wrap items-center gap-x-3 rounded-xl bg-booked-soft px-4 py-3 text-sm">
+        <p className="swap-in flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl bg-booked-soft px-4 py-3 text-sm">
           <span>
             Signed in as <strong>{me.email}</strong>. Your confirmation will be sent there.
           </span>
-          <button
+          <Button
             type="button"
-            className="font-semibold text-booked underline"
+            variant="secondary"
+            size="sm"
             onClick={async () => {
               await patientApi(slug).logout();
               await queryClient.invalidateQueries({ queryKey: patientKeys.me(slug) });
             }}
           >
             Not you? Sign out
-          </button>
+          </Button>
         </p>
       ) : (
         <CodeSignIn slug={slug} email={details.email} onEmailChange={(email) => onChange({ email })} />

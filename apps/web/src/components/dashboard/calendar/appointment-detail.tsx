@@ -52,7 +52,7 @@ export function AppointmentDetail({
   });
 
   return (
-    <section aria-label="Appointment details" className="pop grid gap-3 rounded-lg border border-line bg-surface p-4">
+    <section aria-label="Appointment details" className="pop grid gap-3 panel p-4">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <h2 className="font-display text-lg font-bold">{appointment.customer_name}</h2>
@@ -63,7 +63,7 @@ export function AppointmentDetail({
           {appointment.customer_email ? <p className="text-sm text-slate">{appointment.customer_email}</p> : null}
           {appointment.notes ? <p className="mt-1 text-sm">{appointment.notes}</p> : null}
         </div>
-        <button type="button" className="text-sm underline" onClick={onClose}>Close</button>
+        <Button type="button" variant="secondary" size="sm" onClick={onClose}>Close</Button>
       </div>
       {error ? <FormMessage>{error}</FormMessage> : null}
       {canEdit && appointment.status === "confirmed" ? (

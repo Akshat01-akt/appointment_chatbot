@@ -1,5 +1,8 @@
 import { HeroDemo } from "@/components/marketing/hero-demo";
 import { LinkButton } from "@/components/ui/button";
+import { MagneticButton } from "@/components/animations/MagneticButton";
+import { ScrollReveal } from "@/components/animations/ScrollReveal";
+import { TiltCard } from "@/components/animations/TiltCard";
 
 const handles = [
   ["Answers questions", "Replies from your own FAQs, policies and documents, and says so when it does not know."],
@@ -20,20 +23,21 @@ export default function HomePage() {
     <>
       <section className="mx-auto max-w-6xl px-4 pb-16 pt-14 sm:px-6 sm:pt-20">
         <h1 style={{ "--d": 0 } as React.CSSProperties} className="rise max-w-3xl font-display text-4xl font-bold leading-[1.05] tracking-tight sm:text-6xl">
-          Your front desk, answering every message.
+          <span className="gradient-text">Your front desk, answering every message.</span>
         </h1>
         <p style={{ "--d": 2 } as React.CSSProperties} className="rise mt-5 max-w-xl text-lg text-slate">
           Customers ask about your services and book real appointment slots on your website, at any
           hour. You keep the calendar, the rules and the final say.
         </p>
         <div style={{ "--d": 4 } as React.CSSProperties} className="rise mt-7 flex flex-wrap gap-3">
-          <LinkButton href="/register">Start free</LinkButton>
-          <LinkButton href="/dashboard" variant="secondary">
-            Look around the dashboard
-          </LinkButton>
+          <MagneticButton>
+            <LinkButton href="/register">Start free</LinkButton>
+          </MagneticButton>
         </div>
         <div style={{ "--d": 6 } as React.CSSProperties} className="rise mt-12">
-          <HeroDemo />
+          <TiltCard max={3}>
+            <HeroDemo />
+          </TiltCard>
         </div>
       </section>
 
@@ -60,7 +64,10 @@ export default function HomePage() {
           </h2>
           <ol className="reveal mt-8 grid gap-6 md:grid-cols-3">
             {setup.map(([title, text], i) => (
-              <li key={title} className="lift flex gap-4 rounded-xl border border-line bg-surface/80 p-4">
+              <li key={title} className="rounded-xl">
+                <ScrollReveal delay={i * 0.12} className="h-full">
+                <TiltCard className="h-full rounded-xl">
+                <div className="panel flex h-full gap-4 rounded-xl p-4">
                 <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full border border-line text-sm font-semibold">
                   {i + 1}
                 </span>
@@ -68,6 +75,9 @@ export default function HomePage() {
                   <h3 className="font-semibold">{title}</h3>
                   <p className="mt-1 text-slate">{text}</p>
                 </div>
+                </div>
+                </TiltCard>
+                </ScrollReveal>
               </li>
             ))}
           </ol>
@@ -79,7 +89,9 @@ export default function HomePage() {
           <h2 className="max-w-lg font-display text-3xl font-bold tracking-tight">
             Stop losing bookings to unanswered messages.
           </h2>
-          <LinkButton href="/register">Create your receptionist</LinkButton>
+          <MagneticButton>
+            <LinkButton href="/register">Create your receptionist</LinkButton>
+          </MagneticButton>
         </div>
       </section>
     </>

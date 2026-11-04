@@ -54,12 +54,12 @@ export function AddKnowledge({ onDone }: { onDone: () => void }) {
 
   const tabs = [["faq", "Question and answer"], ["text", "Text"], ["file", "File"]] as const;
   return (
-    <div className="grid gap-4 rounded-lg border border-line bg-surface p-4">
+    <div className="form-stagger grid gap-4 panel p-4">
       <h2 className="font-display text-lg font-bold">Add knowledge</h2>
       <div role="tablist" aria-label="Kind of knowledge" className="flex gap-2">
         {tabs.map(([id, label]) => (
           <button key={id} role="tab" type="button" aria-selected={tab === id} onClick={() => setTab(id)}
-            className={`rounded-md px-3 py-1.5 text-sm ${tab === id ? "bg-booked-soft font-semibold" : "text-slate hover:bg-bg"}`}>
+            className={`rounded-full px-4 py-1.5 text-sm transition-all duration-200 hover:-translate-y-0.5 ${tab === id ? "bg-booked-soft font-semibold ring-1 ring-booked/40 shadow-sm" : "text-slate hover:bg-bg"}`}>
             {label}
           </button>
         ))}
