@@ -32,6 +32,14 @@ class ShellView extends GetView<ShellController> {
             ],
           ),
           actions: [
+            Obx(
+              () => IconButton(
+                key: const Key('bell'),
+                tooltip: controller.unread.value > 0 ? 'Notifications, ${controller.unread.value} unread' : 'Notifications',
+                onPressed: () => Get.toNamed<void>(StaffRoutes.notifications),
+                icon: Badge(isLabelVisible: controller.unread.value > 0, label: Text('${controller.unread.value}'), child: const Icon(Icons.notifications_outlined)),
+              ),
+            ),
             IconButton(
               tooltip: 'Switch theme',
               onPressed: controller.toggleTheme,

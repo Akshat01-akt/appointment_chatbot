@@ -52,6 +52,15 @@ class PatientApi {
     }
   }
 
+  /// Remember this phone so booking changes reach the patient as push messages.
+  Future<void> registerDevice(String token, String platform) async {
+    await _client.send('PUT', '$_base/patient/device', body: {'token': token, 'platform': platform});
+  }
+
+  Future<void> removeDevice(String token, String platform) async {
+    await _client.send('POST', '$_base/patient/device/remove', body: {'token': token, 'platform': platform});
+  }
+
   Future<void> logout() async {
     await _client.send('POST', '$_base/patient/logout');
   }

@@ -23,6 +23,7 @@ from app.models.conversation import (
     MessageRole,
 )
 from app.models.knowledge import DocumentKind, DocumentStatus
+from app.models.notification import NotificationKind
 from app.repositories.appointments import AppointmentRepository, CustomerRepository
 from app.repositories.conversations import ConversationRepository
 from app.repositories.knowledge import KnowledgeRepository
@@ -215,5 +216,5 @@ async def callback_request(
         conversation,
     )
     await db.commit()
-    await notify_staff_handoff(db, org, conversation)
+    await notify_staff_handoff(db, org, conversation, NotificationKind.CALLBACK_REQUESTED)
     return CallbackOut(reference=str(conversation.id)[:8])

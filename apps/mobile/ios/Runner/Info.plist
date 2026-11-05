@@ -66,6 +66,10 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Talk to the receptionist by voice to book your visit.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Your words are turned into text so the receptionist can answer.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>The camera scans the QR code at your clinic so the app can find its booking page.</string>
 	<key>LSApplicationQueriesSchemes</key>

@@ -23,5 +23,6 @@ abstract class StaffRoutes {
   static const knowledge = '/knowledge';
   static const conversation = '/conversations/detail';
   static const calls = '/calls';
+  static const notifications = '/notifications';
   static const settings = '/settings';
 }

@@ -2,6 +2,7 @@ plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
+    id("com.google.gms.google-services")
 }
 
 android {
@@ -23,26 +24,6 @@ android {
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
-    }
-
-    buildFeatures {
-        resValues = true // the app name differs per flavor
-    }
-
-    // Two apps from one project: the patient app and the clinic staff app. They get different package names,
-    // so both can be installed on one phone. Build with `--flavor patient` or `--flavor staff`
-    // (and `-t lib/main_staff.dart` for the staff app).
-    flavorDimensions += "app"
-    productFlavors {
-        create("patient") {
-            dimension = "app"
-            resValue("string", "app_name", "Book a visit")
-        }
-        create("staff") {
-            dimension = "app"
-            applicationIdSuffix = ".staff"
-            resValue("string", "app_name", "Clinic")
-        }
     }
 
     buildTypes {

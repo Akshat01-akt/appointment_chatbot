@@ -71,3 +71,7 @@ node_modules/
 
 # Indic-TTS model files (large downloads)
 services/tts/models/
+
+# Secrets (Firebase service-account key and the like)
+secrets/*
+!secrets/.gitkeep

@@ -7,6 +7,7 @@ from app.models.booking import (
     Customer,
 )
 from app.models.conversation import Conversation, Message, ReceptionistConfig
+from app.models.device_token import DeviceToken
 from app.models.email_template import EmailTemplate, OrganizationEmailSettings
 from app.models.knowledge import KnowledgeChunk, KnowledgeDocument
 from app.models.location import Location
@@ -33,6 +34,7 @@ from app.models.user import EmailToken, Session, User
 from app.models.voice import VoiceCall, VoiceLine
 
 __all__ = [
+    "DeviceToken",
     "VoiceCall",
     "VoiceLine",
     "EmailTemplate",

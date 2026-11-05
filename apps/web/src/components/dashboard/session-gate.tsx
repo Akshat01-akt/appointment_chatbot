@@ -6,6 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect } from "react";
 
 import { DashboardNav } from "@/components/dashboard/nav";
+import { NotificationBell } from "@/components/dashboard/notification-bell";
 import { Backdrop } from "@/components/ui/backdrop";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Brand } from "@/components/ui/brand";
@@ -89,6 +90,10 @@ export function SessionGate({ children }: { children: React.ReactNode }) {
             </p>
           </div>
           <DashboardNav />
+          <div className="mt-4 flex items-center gap-2">
+            <NotificationBell />
+            <span className="text-sm text-slate">Notifications</span>
+          </div>
           <ThemeToggle className="mt-4" />
           <Button type="button" variant="secondary" size="sm" className="mt-4" onClick={() => logout.mutate()} disabled={logout.isPending}>
             Log out

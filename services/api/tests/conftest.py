@@ -8,6 +8,7 @@ os.environ.setdefault(
 os.environ.setdefault("REDIS_URL", "redis://localhost:6381/15")  # db 15 is flushed per test
 os.environ["EMAIL_BACKEND"] = "memory"
 os.environ["SMS_BACKEND"] = "memory"
+os.environ["PUSH_BACKEND"] = "memory"
 os.environ["WEB_BASE_URL"] = "http://localhost:3000"
 os.environ["VOICE_WEBHOOK_SECRET"] = "test-voice-secret"
 os.environ["EXOTEL_STREAM_KEY"] = "exotel-key"
@@ -31,6 +32,11 @@ from app.integrations.messaging.email import (  # noqa: E402
     EmailMessage,
     InMemoryEmailSender,
     get_email_sender,
+)
+from app.integrations.messaging.push import (  # noqa: E402
+    InMemoryPushSender,
+    PushMessage,
+    get_push_sender,
 )
 from app.integrations.messaging.sms import (  # noqa: E402
     InMemorySmsSender,
@@ -68,6 +74,10 @@ async def clean_state() -> None:
     texts = get_sms_sender()
     assert isinstance(texts, InMemorySmsSender)
     texts.outbox.clear()
+    pushes = get_push_sender()
+    assert isinstance(pushes, InMemoryPushSender)
+    pushes.outbox.clear()
+    pushes.dead_tokens.clear()
     set_llm_override(None)
 
 
@@ -83,6 +93,18 @@ def sms_outbox() -> list[SmsMessage]:
     sender = get_sms_sender()
     assert isinstance(sender, InMemorySmsSender)
     return sender.outbox
+
+
+@pytest.fixture
+def push_sender() -> InMemoryPushSender:
+    sender = get_push_sender()
+    assert isinstance(sender, InMemoryPushSender)
+    return sender
+
+
+@pytest.fixture
+def push_outbox(push_sender: InMemoryPushSender) -> list[PushMessage]:
+    return push_sender.outbox
 
 
 @pytest.fixture

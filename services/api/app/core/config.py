@@ -76,6 +76,10 @@ class Settings(BaseSettings):
     # The free plan allows 50 a day and 300 a month; stay under so a retry cannot go over.
     sms_daily_limit: int = Field(default=45, ge=0, le=100_000)
     sms_monthly_limit: int = Field(default=280, ge=0, le=1_000_000)
+    # Push notifications through Firebase Cloud Messaging. none = no push is sent.
+    push_backend: Literal["none", "memory", "fcm"] = "none"
+    firebase_project_id: str = ""
+    firebase_credentials_file: str = ""  # path to the service-account JSON (never commit it)
     voice_provider: Literal["mock"] = "mock"
     voice_webhook_secret: str = ""  # empty refuses every call webhook
     # fake = no listening; faster_whisper = English and Hindi on Whisper; indic = Hindi on
@@ -103,6 +107,14 @@ class Settings(BaseSettings):
     def _textbee_needs_a_key(self) -> "Settings":
         if self.sms_backend == "textbee" and not self.textbee_api_key:
             raise ValueError("textbee_api_key must be set when sms_backend is textbee")
+        return self
+
+    @model_validator(mode="after")
+    def _fcm_needs_credentials(self) -> "Settings":
+        if self.push_backend == "fcm" and not (
+            self.firebase_project_id and self.firebase_credentials_file
+        ):
+            raise ValueError("firebase_project_id and firebase_credentials_file are needed for fcm")
         return self
 
     @model_validator(mode="after")

@@ -27,6 +27,7 @@ from app.models.user import User, UserStatus
 from app.repositories.notifications import NotificationRepository
 from app.services.access import build_scope
 from app.services.notifications import _clock
+from app.services.push import push_to_users
 
 log = structlog.get_logger()
 
@@ -58,6 +59,9 @@ async def notify_users(
     entity_id: uuid.UUID | None = None,
     actor_user_id: uuid.UUID | None = None,
     extra_emails: Iterable[str] = (),
+    email: bool = True,
+    push_title: str | None = None,
+    push_body: str = "Open the app to see the details.",
 ) -> None:
     """One bell row per active member of the clinic (not the actor), then one email each.
 
@@ -67,6 +71,7 @@ async def notify_users(
     """
     title, body = clean(title, _TITLE_MAX), body[:_BODY_MAX]
     addresses: dict[str, None] = {}
+    notified: list[uuid.UUID] = []
     org_name = "Your clinic"
     try:
         org = await db.get(Organization, org_id)
@@ -91,6 +96,7 @@ async def notify_users(
             if wanted
             else []
         )
+        notified = [u.id for u in users]
         # Filled before the insert, so mail is still tried if the rows fail.
         for address in [u.email for u in users if u.email] + list(extra_emails):
             addresses.setdefault(address.strip().lower(), None)
@@ -115,7 +121,17 @@ async def notify_users(
         await db.commit()  # nothing left pending; ends the open transaction before mail
     except Exception:  # noqa: BLE001 - a notification problem must never break the action
         log.exception("staff_notification_failed", kind=kind)
-    await _send_emails(org_id, org_name, list(addresses), title, body, link, kind)
+    # The phone's notification shade is public: no patient name or treatment goes in a push.
+    await push_to_users(
+        db,
+        notified,
+        title=push_title or title.split(":")[0],
+        body=push_body,
+        link=link,
+        kind=kind,
+    )
+    if email:
+        await _send_emails(org_id, org_name, list(addresses), title, body, link, kind)
 
 
 async def _send_emails(

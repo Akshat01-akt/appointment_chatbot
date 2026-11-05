@@ -7,6 +7,7 @@ Living documentation for the multi-tenant AI Receptionist SaaS. Update these fil
 | [DEVELOPMENT_PLAN.md](DEVELOPMENT_PLAN.md) | Phased roadmap and progress tracker. **Start here.** |
 | [PRD.md](PRD.md) | Product vision, roles, requirements, MVP acceptance |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | System design, layers, AI workflow, repo structure |
+| [TECH_STACK.md](TECH_STACK.md) | **What every technology is and does**: chat receptionist, voice agent, backend, web, mobile |
 | [DATABASE_SCHEMA.md](DATABASE_SCHEMA.md) | Entities, constraints, tenancy and time rules |
 | [API_SPECIFICATION.md](API_SPECIFICATION.md) | REST conventions and endpoint catalogue |
 | [SECURITY.md](SECURITY.md) | Threat model, controls, privacy |

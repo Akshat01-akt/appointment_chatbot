@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
 import '../../../../app/core/theme.dart';
+import '../../../../entry/entry.dart';
 import '../../../routes/staff_routes.dart';
 import '../../../widgets/forms.dart';
 import '../controllers/login_controller.dart';
@@ -14,11 +15,16 @@ class LoginView extends GetView<LoginController> {
     return AuthFrame(
       title: 'Log in',
       subtitle: 'Welcome back. Manage your clinic, calendar and conversations.',
-      footer: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
+      footer: Column(
         children: [
-          const Text('New here?'),
-          TextButton(onPressed: () => Get.toNamed<void>(StaffRoutes.register), child: const Text('Create an account')),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              const Text('New here?'),
+              TextButton(onPressed: () => Get.toNamed<void>(StaffRoutes.register), child: const Text('Create an account')),
+            ],
+          ),
+          TextButton(key: const Key('switch-side'), onPressed: () => Get.find<ModeService>().switchSide(), child: const Text("I'm a patient")),
         ],
       ),
       child: Obx(

@@ -47,6 +47,9 @@ services:
       SMS_MONTHLY_LIMIT: ${SMS_MONTHLY_LIMIT:-280}
       TEXTBEE_API_KEY: ${TEXTBEE_API_KEY:-}
       TEXTBEE_DEVICE_ID: ${TEXTBEE_DEVICE_ID:-}
+      PUSH_BACKEND: ${PUSH_BACKEND:-none}
+      FIREBASE_PROJECT_ID: ${FIREBASE_PROJECT_ID:-}
+      FIREBASE_CREDENTIALS_FILE: ${FIREBASE_CREDENTIALS_FILE:-}
       VOICE_WEBHOOK_SECRET: ${VOICE_WEBHOOK_SECRET:-}
       EXOTEL_STREAM_KEY: ${EXOTEL_STREAM_KEY:-}
       EXOTEL_STREAM_TOKEN: ${EXOTEL_STREAM_TOKEN:-}
@@ -64,6 +67,8 @@ services:
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       OPENAI_MODEL: ${OPENAI_MODEL:-gpt-4.1}
+    volumes:
+      - ./secrets:/run/secrets:ro  # the Firebase service-account key lives here (never committed)
     ports:
       - "127.0.0.1:${API_PORT:-8000}:8000"
     depends_on:
@@ -79,6 +84,8 @@ services:
     build: ./services/api
     command: ["arq", "app.workers.settings.WorkerSettings"]
     environment: *api-env
+    volumes:
+      - ./secrets:/run/secrets:ro
     depends_on:
       db: {condition: service_healthy}
       redis: {condition: service_healthy}

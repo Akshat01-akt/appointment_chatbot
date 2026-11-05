@@ -251,3 +251,14 @@ export type VoiceCallRow = {
 };
 export type VoiceCallList = { calls: VoiceCallRow[]; minutes_this_month: number };
 export type VoiceCallDetail = VoiceCallRow & { messages: { id: string; role: "customer" | "assistant" | "staff"; content: string }[] };
+
+export type AppNotification = {
+  id: string;
+  kind: string;
+  title: string;
+  body: string;
+  link: string;
+  created_at: string;
+  read: boolean;
+};
+export type NotificationPage = { items: AppNotification[]; next_cursor: string | null };

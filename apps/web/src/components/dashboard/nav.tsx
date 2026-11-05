@@ -16,6 +16,7 @@ const items = [
   { href: "/dashboard/knowledge", label: "Knowledge" },
   { href: "/dashboard/conversations", label: "Conversations" },
   { href: "/dashboard/calls", label: "Calls" },
+  { href: "/dashboard/notifications", label: "Notifications" },
   { href: "/dashboard/settings", label: "Settings" },
 ];
 

@@ -2,9 +2,13 @@
     <uses-permission android:name="android.permission.INTERNET"/>
     <!-- Scanning the clinic's QR code. The camera is optional: patients can type the code instead. -->
     <uses-permission android:name="android.permission.CAMERA"/>
+    <!-- Talking to Maya: the microphone and the phone's speech recognition. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+    <!-- Push notifications (Android 13 and later ask the person). -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <uses-feature android:name="android.hardware.camera" android:required="false"/>
     <application
-        android:label="@string/app_name"
+        android:label="AI Receptionist"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity
@@ -41,6 +45,10 @@
 
          In particular, this is used by the Flutter engine in io.flutter.plugin.text.ProcessTextPlugin. -->
     <queries>
+        <!-- Finding the phone's speech recognition service for the voice conversation. -->
+        <intent>
+            <action android:name="android.speech.RecognitionService"/>
+        </intent>
         <!-- Opening the clinic's phone number and email address from the Contact tab. -->
         <intent>
             <action android:name="android.intent.action.DIAL"/>

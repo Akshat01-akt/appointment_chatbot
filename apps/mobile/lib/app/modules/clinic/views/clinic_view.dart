@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
+import '../../../../entry/entry.dart';
 import '../../../core/theme.dart';
 import '../../../widgets/cards.dart';
 import '../controllers/clinic_controller.dart';
@@ -114,6 +115,8 @@ class ClinicView extends GetView<ClinicController> {
                       ),
                     ),
                   ),
+                  const SizedBox(height: 8),
+                  Center(child: TextButton(key: const Key('switch-side'), onPressed: () => Get.find<ModeService>().switchSide(), child: const Text('I work at a clinic'))),
                 ],
               ),
             ),

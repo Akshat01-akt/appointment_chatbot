@@ -1,5 +1,7 @@
 # Architecture
 
+> The full list of technologies and what each one does (AI chat, voice agent, backend, web, mobile) is in [TECH_STACK.md](TECH_STACK.md).
+
 ## 1. Style
 Modular monolith (FastAPI) with a separate Next.js frontend and background workers. Split into services only when scale demands it.
 
@@ -94,7 +96,7 @@ ai_receptionist/
 ├── docker-compose.yml
 ├── .github/workflows/
 ├── CLAUDE.md  AGENTS.md  README.md
-└── apps/mobile/              # Flutter: patient app (lib/main.dart) and clinic staff app (lib/main_staff.dart), GetX
+└── apps/mobile/              # Flutter: one app, patient side (lib/app) and clinic staff side (lib/staff), chosen on a welcome screen (lib/entry), GetX
 ```
 Create structure incrementally, not all at once.
 

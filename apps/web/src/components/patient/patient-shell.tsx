@@ -8,15 +8,17 @@ import { useEffect, useId, useMemo, useState } from "react";
 import { Backdrop } from "@/components/ui/backdrop";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { ApiError } from "@/lib/api";
-import { useCatalog } from "@/lib/patient-api";
+import { useCatalog, useMe } from "@/lib/patient-api";
 
 import { MayaPanel } from "./maya-panel";
+import { NotifyButton } from "./notify-button";
 import { PatientUiContext } from "./patient-context";
 
 export function PatientShell({ children }: { children: React.ReactNode }) {
   const { slug } = useParams<{ slug: string }>();
   const pathname = usePathname();
   const catalog = useCatalog(slug);
+  const signedIn = useMe(slug).data;
   const form = useSearchParams().get("form") === "1";
   const pill = useId();
   const [mayaOpen, setMayaOpen] = useState(false);
@@ -68,7 +70,10 @@ export function PatientShell({ children }: { children: React.ReactNode }) {
             </span>
             {catalog.data?.clinic.name ?? " "}
           </Link>
-          <ThemeToggle className="order-2 sm:order-3" />
+          <div className="order-2 flex items-center gap-2 sm:order-3">
+            {signedIn ? <NotifyButton slug={slug} /> : null}
+            <ThemeToggle />
+          </div>
           <nav aria-label="Booking" className="order-3 -mx-1 flex w-full gap-1 overflow-x-auto px-1 sm:order-2 sm:mx-0 sm:w-auto sm:overflow-visible sm:px-0">
             {tabs.map((t) => {
               const active = pathname === t.href;

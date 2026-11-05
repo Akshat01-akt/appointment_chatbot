@@ -9,7 +9,9 @@ from app.core.errors import AppError
 from app.db.session import get_session
 from app.dependencies.auth import TenantContext, get_tenant_context
 from app.models.notification import Notification
+from app.repositories.device_tokens import DeviceTokenRepository
 from app.repositories.notifications import NotificationRepository
+from app.schemas.device import DeviceIn, DeviceOut
 from app.schemas.notification import (
     MarkedCount,
     NotificationOut,
@@ -44,6 +46,30 @@ def _decode(cursor: str) -> tuple[datetime, uuid.UUID]:
         return datetime.fromisoformat(stamp), uuid.UUID(raw_id)
     except ValueError:
         raise AppError(400, "invalid_cursor", "That page cursor is not valid.") from None
+
+
+@router.put("/devices")
+async def register_device(
+    data: DeviceIn,
+    ctx: TenantContext = Depends(get_tenant_context),
+    db: AsyncSession = Depends(get_session),
+) -> DeviceOut:
+    """Remember this phone or browser so important events reach it as push messages."""
+    await DeviceTokenRepository(db).save(data.token, data.platform, user_id=ctx.user.id)
+    await db.commit()
+    return DeviceOut()
+
+
+@router.post("/devices/remove", status_code=status.HTTP_204_NO_CONTENT)
+async def remove_device(
+    data: DeviceIn,
+    ctx: TenantContext = Depends(get_tenant_context),
+    db: AsyncSession = Depends(get_session),
+) -> Response:
+    """Stop push messages to this device (on log out)."""
+    await DeviceTokenRepository(db).remove(data.token, user_id=ctx.user.id)
+    await db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get("")

@@ -56,6 +56,8 @@ class HomeView extends GetView<HomeController> {
                   ),
                 ),
                 const SizedBox(width: 8),
+                IconButton.outlined(key: const Key('chat-mic'), onPressed: () => Get.toNamed<void>(AppRoutes.voice), tooltip: 'Talk to Maya', style: IconButton.styleFrom(minimumSize: const Size(48, 48)), icon: const Icon(Icons.mic_rounded)),
+                const SizedBox(width: 8),
                 Obx(
                   () => Pressable(
                     child: IconButton.filled(
@@ -91,7 +93,10 @@ class _Thread extends StatelessWidget {
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             Text('Chat with Maya', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
-            TextButton(onPressed: () => Get.toNamed<void>(AppRoutes.book), child: const Text('Book without chat')),
+            Row(children: [
+              IconButton(key: const Key('thread-mic'), tooltip: 'Talk to Maya', onPressed: () => Get.toNamed<void>(AppRoutes.voice), icon: const Icon(Icons.mic_rounded)),
+              TextButton(onPressed: () => Get.toNamed<void>(AppRoutes.book), child: const Text('Book without chat')),
+            ]),
           ],
         ),
         const SizedBox(height: 8),
@@ -157,7 +162,14 @@ class _Hero extends StatelessWidget {
         Reveal(
           index: 4,
           child: Pressable(
-            child: FilledButton.icon(onPressed: () => Get.toNamed<void>(AppRoutes.book), icon: const Icon(Icons.event_available_rounded), label: const Text('Book without chat')),
+            child: FilledButton.icon(key: const Key('talk-to-maya'), onPressed: () => Get.toNamed<void>(AppRoutes.voice), icon: const Icon(Icons.mic_rounded), label: const Text('Talk to Maya')),
+          ),
+        ),
+        const SizedBox(height: 8),
+        Reveal(
+          index: 4,
+          child: Pressable(
+            child: OutlinedButton.icon(onPressed: () => Get.toNamed<void>(AppRoutes.book), icon: const Icon(Icons.event_available_rounded), label: const Text('Book without chat')),
           ),
         ),
         Obx(() {

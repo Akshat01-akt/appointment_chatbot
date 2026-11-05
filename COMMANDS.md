@@ -200,6 +200,21 @@ npx playwright show-report           # open the last HTML report; failures keep 
   WebSocket client then connects to `ws://localhost:8000/api/v1/voice/exotel/stream` with `Authorization: Basic base64(e2e-key:e2e-token)`.
 - Override `E2E_BASE_URL` / `E2E_MAILPIT_URL` to point at another stack.
 
+## Push notifications (Firebase Cloud Messaging)
+Firebase project **groupie-a5f6b** (Android app `com.example.ai_receptionist`, web app `ai_receptionist_web`). Off until set up:
+1. **Backend key:** Firebase console > Project settings > Service accounts > *Generate new private key*. Save the file as `secrets/firebase-service-account.json` (git-ignored; the folder is mounted read-only into the api and worker containers at `/run/secrets`).
+2. **Web push key:** Firebase console > Project settings > Cloud Messaging > *Web configuration* > *Generate key pair*. Put the public key in `apps/web/.env.local` as `NEXT_PUBLIC_FIREBASE_VAPID_KEY=...` (the other `NEXT_PUBLIC_FIREBASE_*` values are already there), then restart the web dev server.
+3. **Turn it on** in the root `.env`:
+```
+PUSH_BACKEND=fcm
+FIREBASE_PROJECT_ID=groupie-a5f6b
+FIREBASE_CREDENTIALS_FILE=/run/secrets/firebase-service-account.json
+```
+then `SMTP_HOST=mailpit SMTP_PORT=1025 SMTP_SECURITY=none SMTP_USERNAME= SMTP_PASSWORD= docker compose up -d --build api worker && docker compose exec api alembic upgrade head` (the extra `SMTP_*` overrides keep mail working with Mailpit while `.env` holds Gmail settings) (migration 0020 adds `device_tokens`). With `PUSH_BACKEND=none` (the default) nothing is sent and nothing else changes.
+4. **Phone:** `flutter run` (or install the debug APK), allow notifications when asked, sign in as staff or as a patient: the phone registers itself. **Website:** open the bell in the dashboard sidebar > *Turn on push messages*; patients get *Get appointment alerts* in the booking page header after signing in.
+
+Who gets what: staff (owner, admins, receptionists, the doctor concerned) are told about booked, moved and cancelled appointments, a patient wanting a person, and call-back requests; patients about their own booked, moved and cancelled visits. Pushes carry no patient name or treatment (the lock screen is public); the bell list and the email carry the detail. Tokens FCM reports as dead are deleted automatically. Test with `PUSH_BACKEND=memory` (what the test suite uses). The in-app bell works with or without push.
+
 ## Voice, speech and text messages
 All of this is off by default (`fake` / `none` settings) and set in the root `.env`; recreate with
 `docker compose up -d --force-recreate api worker` after changing it.
@@ -242,24 +257,24 @@ cd apps/web && npm run dev                   # web on :3000, in a second termina
 Register at http://localhost:3000/register; the verification email appears in Mailpit
 (http://localhost:8025).
 
-## Mobile apps (Flutter) — `apps/mobile` (patient app and clinic staff app)
-Two apps from one project: the **patient app** (`lib/main.dart`) and the **clinic staff app** (`lib/main_staff.dart`, owners, admins, doctors, receptionists). On Android they are two flavors with different package names, so both can be installed on one phone.
+## Mobile app (Flutter) — `apps/mobile` (one app, patient side and clinic staff side)
+One app with two entry points. The first screen asks **"I'm a patient"** or **"I work at a clinic"**; the choice is remembered, and a "Switch" link on the clinic-code and staff login screens brings the question back. The patient side is `lib/app`, the staff side (owners, admins, doctors, receptionists) is `lib/staff`, the welcome screen and remembered choice are in `lib/entry`. There are no Android flavors any more: one package, one APK.
 ```bash
 cd apps/mobile
-flutter pub get && flutter analyze && flutter test        # 252 tests (patient 80, staff 172), no device or API needed
+flutter pub get && flutter analyze && flutter test        # 302 tests, no device or API needed
 
 # run on a connected phone or emulator (the API must be on :8000)
-flutter run --flavor patient                              # the patient app
-flutter run --flavor staff -t lib/main_staff.dart         # the clinic staff app
-flutter run --flavor staff -t lib/main_staff.dart --dart-define=API_BASE_URL=http://192.168.1.20:8000   # a real phone: your computer's LAN address
+flutter run
+flutter run --dart-define=API_BASE_URL=http://192.168.1.20:8000   # a real phone: your computer's LAN address
 
-# debug APKs (build/app/outputs/flutter-apk/)
-flutter build apk --debug --flavor patient
-flutter build apk --debug --flavor staff -t lib/main_staff.dart
+# debug APK (build/app/outputs/flutter-apk/)
+flutter build apk --debug
 ```
+**Talk to Maya (voice) on the phone:** on the patient home screen tap **Talk to Maya** (or the microphone next to the chat box). The first time, allow the microphone. Maya greets you, you speak, tap the orb when you finish (it also stops by itself after a short pause), she answers aloud and listens again, until you press End. It uses the phone's own speech recognition and voice (nothing extra to start); the chat is the same thread as the typed one. For Hindi tap the language chip; the phone needs the Hindi speech pack (Settings > System > Languages > Google voice typing / Speech services by Google). Needs `LLM_PROVIDER=openai` or `anthropic` on the API, otherwise Maya gives the "Set ANTHROPIC_API_KEY" mock reply.
+
 The apps talk to the API directly (no web proxy). Default address: `http://10.0.2.2:8000` on the Android emulator (that is how it reaches your computer), `http://localhost:8000` elsewhere; override with `--dart-define=API_BASE_URL=...`. Debug builds allow plain HTTP; release builds need HTTPS.
 
-**Patient app:** on first start the patient enters or scans a clinic code (the part after `/book/` in the booking link; its QR code works). **Staff app:** log in with a clinic account (or register a clinic, or register and paste an invitation link to join one); the session is the same httpOnly cookie the website uses, kept on the phone. What a role sees and may change copies the backend's permission list (`services/api/app/core/permissions.py`); if that list changes, update `lib/staff/core/permissions.dart` and its test.
+**Patient side:** after choosing it, the patient enters or scans a clinic code (the part after `/book/` in the booking link; its QR code works). **Staff side:** log in with a clinic account (or register a clinic, or register and paste an invitation link to join one); the session is the same httpOnly cookie the website uses, kept on the phone. What a role sees and may change copies the backend's permission list (`services/api/app/core/permissions.py`); if that list changes, update `lib/staff/core/permissions.dart` and its test.
 
 ### Trying the apps on a real phone before the website is deployed
 `localhost` only means something on the computer itself; on a phone it is the phone. So the phone must use your computer's **network address**. The website already forwards `/api/v1/*` to the API, so the phone only needs the website's port (3000); the API port stays private on `127.0.0.1`.
@@ -273,14 +288,14 @@ npm run dev -- -H 0.0.0.0                    # the website, reachable from the p
 - **Patient app:** open the dashboard (Receptionist > booking link), scan its QR code with the app. The QR now holds `http://192.168.1.20:3000/book/<code>`; the app takes the server address from it, so nothing else is set. Or type the clinic code and the address under *Server address*.
 - **Staff app:** on the log in screen open *Server address*, enter `http://192.168.1.20:3000`, then log in. The address is remembered.
 - **Sign-in codes and booking emails need a working mail server.** Locally that is Mailpit (http://localhost:8025), which only works if the API container has `SMTP_HOST=mailpit`. If a code request fails with "Something went wrong on our side", check `docker exec ai-receptionist-api-1 printenv | grep SMTP`: `SMTP_HOST=localhost` (a leftover shell variable overriding `.env`) breaks it. Restart with `SMTP_HOST=mailpit SMTP_PORT=1025 SMTP_SECURITY=none SMTP_USERNAME= SMTP_PASSWORD= docker compose up -d api worker`.
-- Debug builds take about 12 seconds to open on a mid-range phone (the native splash stays up meanwhile); a release build (`flutter build apk --release --flavor ...`) is much faster.
+- Debug builds take about 12 seconds to open on a mid-range phone (the native splash stays up meanwhile); a release build (`flutter build apk --release`) is much faster.
 - A link that says `localhost` is refused by the app with an explanation; the Android emulator reaches your computer at `http://10.0.2.2:3000` instead.
 - Plain `http` works in debug builds only. If the phone cannot connect, check the computer's firewall allows port 3000 and that both are on the same network (guest Wi-Fi often blocks device-to-device traffic). A tunnel (for example `cloudflared tunnel --url http://localhost:3000`) gives an `https` address that works from anywhere: use it as `NEXT_PUBLIC_SITE_URL` and as the server address.
 
 ### After the website is deployed
 Set `NEXT_PUBLIC_SITE_URL` to the public address (for example `https://clinic.example.com`) when building the website. The booking link and QR then carry it, the patient app reads it from the QR, and staff type it once on the log in screen (or build the apps with `--dart-define=API_BASE_URL=https://clinic.example.com` so it is already filled in). The website must serve `/api/v1/*` on the same address (it does through its proxy) and use `https`.
 
-Structure (both apps): `lib/app/` is shared (API client, theme, widgets, patient app); the staff app is `lib/staff/{core,data,modules/<feature>/{bindings,controllers,views},routes,services,widgets}`. iOS flavors are not set up. Voice, push notifications and the staff app's mail settings, email templates and file upload are not built.
+Structure (both sides): `lib/app/` is shared (API client, theme, widgets, patient app); the staff app is `lib/staff/{core,data,modules/<feature>/{bindings,controllers,views},routes,services,widgets}`. iOS flavors are not set up. Voice, push notifications and the staff app's mail settings, email templates and file upload are not built.
 
 ## Reset / troubleshooting
 ```bash

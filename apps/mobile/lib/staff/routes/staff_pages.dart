@@ -16,6 +16,8 @@ import '../modules/inbox/bindings/inbox_binding.dart';
 import '../modules/inbox/views/conversation_view.dart';
 import '../modules/knowledge/bindings/knowledge_binding.dart';
 import '../modules/knowledge/views/knowledge_view.dart';
+import '../modules/notifications/bindings/notifications_binding.dart';
+import '../modules/notifications/views/notifications_view.dart';
 import '../modules/receptionist/bindings/receptionist_binding.dart';
 import '../modules/receptionist/views/receptionist_view.dart';
 import '../modules/services/bindings/services_binding.dart';
@@ -63,6 +65,7 @@ abstract class StaffPages {
     GetPage(name: StaffRoutes.receptionist, page: ReceptionistView.new, binding: ReceptionistBinding(), middlewares: _auth),
     GetPage(name: StaffRoutes.knowledge, page: KnowledgeView.new, binding: KnowledgeBinding(), middlewares: _auth),
     GetPage(name: StaffRoutes.conversation, page: ConversationView.new, binding: ConversationBinding(), middlewares: _auth),
+    GetPage(name: StaffRoutes.notifications, page: NotificationsView.new, binding: NotificationsBinding(), middlewares: _auth),
     GetPage(name: StaffRoutes.calls, page: CallsView.new, binding: CallsBinding(), middlewares: _auth),
     GetPage(name: StaffRoutes.settings, page: SettingsView.new, binding: SettingsBinding(), middlewares: _auth),
   ];

@@ -1,6 +1,7 @@
 import '../../../app/data/models/catalog_model.dart';
 import '../models/auth_models.dart';
 import '../models/clinic_models.dart';
+import '../models/notification_model.dart';
 import '../models/workspace_models.dart';
 import 'staff_api.dart';
 
@@ -22,6 +23,21 @@ class ClinicRepository {
       ];
 
   Future<ReceptionistConfig> receptionist() async => ReceptionistConfig.fromJson(await _api.object('GET', '/receptionist'));
+
+  // ------------------------------------------------------------------------------- notifications
+
+  Future<List<StaffNotification>> notifications() async => [for (final j in (await _api.object('GET', '/notifications', query: {'limit': 50}))['items'] as List) StaffNotification.fromJson(j as Map<String, dynamic>)];
+
+  Future<int> unreadNotifications() async => ((await _api.object('GET', '/notifications/unread-count'))['count'] as int?) ?? 0;
+
+  Future<void> markNotificationRead(String id) async => _api.send('POST', '/notifications/$id/read');
+
+  Future<void> markAllNotificationsRead() async => _api.send('POST', '/notifications/read-all');
+
+  /// Register or forget this phone for push messages.
+  Future<void> registerDevice(String token, String platform) async => _api.send('PUT', '/notifications/devices', body: {'token': token, 'platform': platform}, endsSession: false);
+
+  Future<void> removeDevice(String token, String platform) async => _api.send('POST', '/notifications/devices/remove', body: {'token': token, 'platform': platform}, endsSession: false);
 
   /// How many conversations are waiting for a person (0 when the role cannot read them).
   Future<int> needsAttention() async => ((await _api.object('GET', '/conversations/needs-attention'))['count'] as int?) ?? 0;

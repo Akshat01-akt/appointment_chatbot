@@ -18,10 +18,12 @@ from app.integrations.messaging.sms import (
 from app.models.booking import Appointment, Customer
 from app.models.conversation import Conversation, Message, MessageRole
 from app.models.location import Location
+from app.models.notification import NotificationKind
 from app.models.organization import Membership, Organization
 from app.models.scheduling import Service, Staff
 from app.models.user import User
 from app.services.email_templates import build_message
+from app.services.push import push_to_patient
 
 log = structlog.get_logger()
 
@@ -81,6 +83,7 @@ async def _confirmation(
 async def notify_appointment(db: AsyncSession, appointment: Appointment, kind: Kind) -> None:
     await _notify_email(db, appointment, kind)
     await _notify_sms(db, appointment, kind)
+    await _notify_push(db, appointment, kind)
 
 
 _SMS_LEAD = {
@@ -121,6 +124,31 @@ async def _notify_sms(db: AsyncSession, appointment: Appointment, kind: Kind) ->
         await sender.send(SmsMessage(to=number, body=body))
     except Exception:  # noqa: BLE001 - never fail the booking over a text
         log.exception("appointment_sms_failed", appointment_id=str(appointment.id))
+
+
+async def _notify_push(db: AsyncSession, appointment: Appointment, kind: Kind) -> None:
+    """A push to the patient's signed-in phones and browsers. Like the text, it names the clinic and
+    time but not the doctor or treatment."""
+    try:
+        customer = await db.get(Customer, appointment.customer_id)
+        org = await db.get(Organization, appointment.organization_id)
+        if customer is None or not customer.email or org is None:
+            return
+        from zoneinfo import ZoneInfo
+
+        local = appointment.start_at.astimezone(ZoneInfo(org.timezone))
+        when = f"{local:%a} {local.day} {local:%b}, {local.hour % 12 or 12}:{local:%M} {local:%p}"
+        await push_to_patient(
+            db,
+            org.id,
+            customer.email,
+            title=_HEADLINE[kind][0],
+            body=f"{org.name}: {when}",
+            link=f"/book/{org.slug}/appointments",
+            kind=f"appointment.{kind}",
+        )
+    except Exception:  # noqa: BLE001 - never fail the booking over a push
+        log.exception("appointment_push_failed", appointment_id=str(appointment.id))
 
 
 async def _notify_email(db: AsyncSession, appointment: Appointment, kind: Kind) -> None:
@@ -166,7 +194,10 @@ async def _notify_email(db: AsyncSession, appointment: Appointment, kind: Kind) 
 
 
 async def notify_staff_handoff(
-    db: AsyncSession, organization: Organization, conversation: Conversation
+    db: AsyncSession,
+    organization: Organization,
+    conversation: Conversation,
+    kind: NotificationKind = NotificationKind.HANDOFF_REQUESTED,
 ) -> None:
     """Tell the clinic team a patient wants a person. Once per conversation, best effort."""
     if conversation.state.get("alerted"):
@@ -203,20 +234,55 @@ async def notify_staff_handoff(
         inbox = f"{get_settings().web_base_url.rstrip('/')}/dashboard/conversations"
         sender = get_email_sender()
         for address in recipients:
-            await sender.send(
-                EmailMessage(
-                    organization_id=organization.id,
-                    to=address,
-                    subject=f"A patient wants to talk to you - {organization.name}",
-                    body=(
-                        f"{who} asked to speak with a person.\n\n"
-                        f"Reason: {conversation.handoff_reason or 'not given'}\n"
-                        f"Their message: {(first or '')[:500]}\n\n"
-                        f"Reply in the inbox: {inbox}"
-                    ),
+            try:
+                await sender.send(
+                    EmailMessage(
+                        organization_id=organization.id,
+                        to=address,
+                        subject=f"A patient wants to talk to you - {organization.name}",
+                        body=(
+                            f"{who} asked to speak with a person.\n\n"
+                            f"Reason: {conversation.handoff_reason or 'not given'}\n"
+                            f"Their message: {(first or '')[:500]}\n\n"
+                            f"Reply in the inbox: {inbox}"
+                        ),
+                    )
                 )
-            )
+            except Exception:  # noqa: BLE001 - a mail problem must not stop the bell and the push
+                log.exception("handoff_email_failed", conversation_id=str(conversation.id))
         conversation.state = {**conversation.state, "alerted": True}
         await db.commit()
+        # The bell and a push (the email above already went out). Imported here: that module
+        # imports this one.
+        from app.services.staff_notifications import notify_users
+
+        team = (
+            (
+                await db.execute(
+                    select(Membership.user_id).where(
+                        Membership.organization_id == organization.id,
+                        Membership.role.in_([Role.OWNER, Role.CLINIC_ADMIN, Role.RECEPTIONIST]),
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        callback = kind == NotificationKind.CALLBACK_REQUESTED
+        await notify_users(
+            db,
+            organization.id,
+            team,
+            kind=kind,
+            title="Call-back requested" if callback else "A patient wants to talk to you",
+            body=f"{who} asked for a call back."
+            if callback
+            else f"{who} asked to speak with a person.",
+            link="/dashboard/conversations",
+            entity_type="conversation",
+            entity_id=conversation.id,
+            email=False,
+            push_body="Open the inbox to reply.",
+        )
     except Exception:  # noqa: BLE001 - an alert problem must not break the chat
         log.exception("handoff_alert_failed", conversation_id=str(conversation.id))

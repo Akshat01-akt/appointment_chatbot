@@ -82,7 +82,15 @@ class AuthService extends GetxService {
     await refresh();
   }
 
+  /// Runs while the session still works, before signing out (stops push messages to this phone).
+  Future<void> Function()? beforeSignOut;
+
   Future<void> signOut() async {
+    try {
+      await beforeSignOut?.call();
+    } catch (_) {
+      // Never stops a sign-out.
+    }
     try {
       await api.logout();
     } catch (_) {

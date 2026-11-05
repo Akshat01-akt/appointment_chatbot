@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "772232617587",
+    "project_id": "groupie-a5f6b",
+    "storage_bucket": "groupie-a5f6b.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:772232617587:android:e150af0579c6887c671406",
+        "android_client_info": {
+          "package_name": "com.example.ai_receptionist"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyB1Qy7kUG6GFBvHIIm4hWtXd6VpFSJ0qDk"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

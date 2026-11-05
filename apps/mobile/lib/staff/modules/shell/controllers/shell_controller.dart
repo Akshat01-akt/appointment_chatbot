@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
+import '../../../../app/services/push_service.dart';
 import '../../../../app/services/theme_service.dart';
 import '../../../core/permissions.dart';
 import '../../../data/models/auth_models.dart';
@@ -35,22 +36,44 @@ List<ShellTab> tabsFor(Role? role) => [
 class ShellController extends GetxController {
   final tab = 0.obs;
   final waiting = 0.obs;
+  final unread = 0.obs; // unread items in the notification bell
 
   final auth = Get.find<AuthService>();
   final _repo = Get.find<ClinicRepository>();
   Timer? _poll;
+  Worker? _push;
 
   @override
   void onInit() {
     super.onInit();
     refreshWaiting();
-    _poll = Timer.periodic(const Duration(seconds: 20), (_) => refreshWaiting());
+    refreshUnread();
+    _poll = Timer.periodic(const Duration(seconds: 20), (_) {
+      refreshWaiting();
+      refreshUnread();
+    });
+    // A push that arrives while the app is open updates the counts straight away.
+    if (Get.isRegistered<PushService>()) {
+      _push = ever(Get.find<PushService>().latest, (_) {
+        refreshWaiting();
+        refreshUnread();
+      });
+    }
   }
 
   @override
   void onClose() {
     _poll?.cancel();
+    _push?.dispose();
     super.onClose();
+  }
+
+  Future<void> refreshUnread() async {
+    try {
+      unread.value = await _repo.unreadNotifications();
+    } catch (_) {
+      // Not fatal; the badge simply does not update.
+    }
   }
 
   /// Chats waiting for a person. Quietly stays 0 if the role cannot read conversations.

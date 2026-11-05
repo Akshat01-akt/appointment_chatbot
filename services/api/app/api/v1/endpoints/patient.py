@@ -14,8 +14,10 @@ from app.integrations.messaging.email import EmailSender, get_email_sender
 from app.models.booking import Appointment, AppointmentStatus
 from app.models.organization import Organization
 from app.repositories.appointments import AppointmentRepository, CustomerRepository
+from app.repositories.device_tokens import DeviceTokenRepository
 from app.repositories.scheduling import ServiceRepository, StaffRepository
 from app.schemas.appointment import AppointmentCreate, AppointmentReschedule, CustomerInput
+from app.schemas.device import DeviceIn, DeviceOut
 from app.schemas.patient import (
     CodeRequest,
     CodeVerify,
@@ -103,6 +105,36 @@ async def me(
     service: PatientAuthService = Depends(_auth),
 ) -> PatientOut:
     return PatientOut(email=patient.email, name=await service.display_name(patient.email))
+
+
+@router.put("/device")
+async def register_device(
+    data: DeviceIn,
+    patient: PatientContext = Depends(current_patient),
+    db: AsyncSession = Depends(get_session),
+) -> DeviceOut:
+    """Remember this phone or browser so booking changes reach the patient as push messages."""
+    await DeviceTokenRepository(db).save(
+        data.token,
+        data.platform,
+        organization_id=patient.org.id,
+        patient_email=patient.email.lower(),
+    )
+    await db.commit()
+    return DeviceOut()
+
+
+@router.post("/device/remove", status_code=status.HTTP_204_NO_CONTENT)
+async def remove_device(
+    data: DeviceIn,
+    patient: PatientContext = Depends(current_patient),
+    db: AsyncSession = Depends(get_session),
+) -> Response:
+    await DeviceTokenRepository(db).remove(
+        data.token, organization_id=patient.org.id, patient_email=patient.email.lower()
+    )
+    await db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
