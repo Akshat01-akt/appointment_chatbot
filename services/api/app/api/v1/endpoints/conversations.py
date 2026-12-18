@@ -1,4 +1,5 @@
 import uuid
+from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, Depends, status
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -19,10 +20,12 @@ from app.repositories.conversations import ConversationRepository, ReceptionistR
 from app.schemas.receptionist import (
     ConversationDetail,
     ConversationOut,
+    Insights,
     MessageOut,
     PreviewReply,
     PreviewRequest,
     StaffReply,
+    UnansweredQuestion,
 )
 from app.services.chat import ChatService
 
@@ -76,6 +79,27 @@ async def needs_attention(
         ctx.org_id, ConversationStatus.HUMAN, ConversationChannel.WEB
     )
     return {"count": len(waiting)}
+
+
+@router.get("/conversations/insights")
+async def insights(
+    days: int = 30, ctx: TenantContext = Read, db: AsyncSession = Depends(get_session)
+) -> Insights:
+    """How Maya did lately, and the questions she passed to a person: the owner's to-do list."""
+    days = max(1, min(days, 365))
+    since = datetime.now(UTC) - timedelta(days=days)
+    chats, handed, rows = await ConversationRepository(db).insights(ctx.org_id, since)
+    return Insights(
+        days=days,
+        chats=chats,
+        handed_to_person=handed,
+        unanswered=[
+            UnansweredQuestion(
+                conversation_id=c.id, question=(question or "")[:300], reason=c.handoff_reason or ""
+            )
+            for c, question in rows
+        ],
+    )
 
 
 @router.get("/conversations/{conversation_id}")

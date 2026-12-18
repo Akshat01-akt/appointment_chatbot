@@ -48,7 +48,7 @@ export function VisitSummary({
         {busy ? "Booking…" : "Confirm booking"}
       </Button>
       <p className="mt-3 text-center text-xs text-slate">
-        {ready ? "Free to change or cancel until 24 hours before." : "Pick a time, then sign in with your email to confirm."}
+        {ready ? "Free to change or cancel until 24 hours before." : "Pick a time and add your details to confirm."}
       </p>
     </aside>
   );

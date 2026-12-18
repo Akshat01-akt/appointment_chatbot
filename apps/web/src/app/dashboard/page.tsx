@@ -1,5 +1,6 @@
 "use client";
 
+import { MayaInsights } from "@/components/dashboard/maya-insights";
 import Link from "next/link";
 import { useState } from "react";
 
@@ -96,6 +97,7 @@ export default function OverviewPage() {
           </ul>
         )}
       </section>
+      <MayaInsights />
     </>
   );
 }

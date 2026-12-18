@@ -50,6 +50,7 @@ app.*.map.json
 .env
 .env.*
 !.env.example
+!.env.*.example
 
 # Python / backend
 .venv/
@@ -75,3 +76,32 @@ services/tts/models/
 # Secrets (Firebase service-account key and the like)
 secrets/*
 !secrets/.gitkeep
+
+# Real production env + key material (only the *.example templates are committed)
+deploy/.env.production
+*.pem
+*.key
+*.p12
+*.jks
+*.keystore
+
+# Database dumps and backups
+*.dump
+*.sql.gz
+backups/
+
+# Build output and test artifacts
+dist/
+*.tsbuildinfo
+next-env.d.ts
+apps/web/playwright-report/
+apps/web/test-results/
+playwright-report/
+test-results/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Local Claude Code settings and editor/OS files
+.claude/settings.local.json
+.DS_Store

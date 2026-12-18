@@ -12,6 +12,7 @@ const items = [
   { href: "/dashboard/calendar", label: "Calendar" },
   { href: "/dashboard/services", label: "Services" },
   { href: "/dashboard/staff", label: "Staff" },
+  { href: "/dashboard/patients", label: "Patients" },
   { href: "/dashboard/receptionist", label: "Receptionist" },
   { href: "/dashboard/knowledge", label: "Knowledge" },
   { href: "/dashboard/conversations", label: "Conversations" },
@@ -31,7 +32,7 @@ export function DashboardNav() {
   });
   const count = waiting?.count ?? 0;
   return (
-    <nav aria-label="Dashboard" className="flex gap-1 overflow-x-auto lg:flex-col">
+    <nav aria-label="Dashboard" className="flex flex-wrap gap-1 lg:flex-col lg:flex-nowrap">
       {items.map((item) => {
         const active = pathname === item.href;
         return (

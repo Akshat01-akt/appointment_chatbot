@@ -39,6 +39,9 @@ class ReceptionistConfig(IdTimestampMixin, Base):
     published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+UNAVAILABLE_REASON = "The assistant was unavailable."  # a technical hand-over, not a knowledge gap
+
+
 class ConversationChannel(StrEnum):
     WEB = "web"
     PREVIEW = "preview"  # staff testing the receptionist from the dashboard

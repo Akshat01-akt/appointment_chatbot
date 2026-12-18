@@ -64,7 +64,7 @@ export function WeekCalendar() {
         <p className="min-w-40 text-center text-sm font-medium" aria-live="polite">{label}</p>
         <Button variant="secondary" onClick={() => setWeekOffset(weekOffset + 1)} aria-label="Next week">Next</Button>
         {weekOffset !== 0 ? <Button type="button" variant="ghost" size="sm" onClick={() => setWeekOffset(0)}>This week</Button> : null}
-        <div className="ml-auto flex items-center gap-2">
+        <div className="ml-auto flex flex-wrap items-center gap-2">
           <label htmlFor="staff-filter" className="text-sm font-medium">Show</label>
           <select id="staff-filter" value={staffId} onChange={(e) => setStaffId(e.target.value)} className="rounded-md border border-line bg-surface px-3 py-2 text-sm">
             <option value="all">Everyone</option>

@@ -32,7 +32,7 @@ class Settings(BaseSettings):
     login_max_failures: int = 5  # per account, across all addresses
     login_lock_seconds: int = 900
     max_json_body_bytes: int = 500_000
-    max_upload_body_bytes: int = 300_000
+    max_upload_body_bytes: int = 5_100_000
 
     email_backend: Literal["memory", "smtp"] = "smtp"
     email_from: str = "no-reply@ai-receptionist.local"
@@ -52,6 +52,9 @@ class Settings(BaseSettings):
     llm_provider: Literal["mock", "anthropic", "openai"] = "mock"
     anthropic_api_key: SecretStr | None = None
     openai_api_key: SecretStr | None = None
+    # Knowledge search. "hash" matches words and needs no key; "openai" matches meaning. After
+    # changing it, re-index stored documents: `python -m app.reindex_knowledge`.
+    embeddings_provider: Literal["hash", "openai"] = "hash"
     llm_model: str = "claude-opus-5-5"  # Anthropic model
     openai_model: str = "gpt-4.1"
     llm_max_tokens: int = Field(default=1024, ge=64, le=8192)
@@ -66,6 +69,7 @@ class Settings(BaseSettings):
     patient_otp_resend_seconds: int = 60
     patient_session_days: int = 30
     patient_booking_per_minute: int = 20
+    guest_booking_per_minute: int = 5  # no sign-in, so a tighter limit per address
     callback_per_minute: int = 5
     chat_max_appointments_per_conversation: int = 3  # stops a visitor filling the calendar
     # SMS through TextBee (an Android phone as the gateway). none = no texts are sent.

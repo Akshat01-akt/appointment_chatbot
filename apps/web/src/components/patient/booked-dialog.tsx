@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 
 import { Button, LinkButton } from "@/components/ui/button";
+import { buildIcs, downloadIcs } from "@/lib/calendar";
 import type { PatientAppointment } from "@/lib/patient-types";
 import { formatDateTime } from "@/lib/time";
 
@@ -11,12 +12,16 @@ export function BookedDialog({
   appointment,
   timeZone,
   email,
+  phone,
+  clinicName,
   onAnother,
 }: {
   slug: string;
   appointment: PatientAppointment | null;
   timeZone: string;
   email: string;
+  phone: string;
+  clinicName: string;
   onAnother: () => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -49,7 +54,9 @@ export function BookedDialog({
             <h2 id="booked-title" className="font-display text-2xl font-bold">
               You&apos;re booked
             </h2>
-            <p className="mt-1 text-sm text-slate">We&apos;ve emailed the details to {email}.</p>
+            <p className="mt-1 text-sm text-slate">
+              {email ? `We've emailed the details to ${email}.` : phone ? `The clinic will contact you on ${phone}.` : null}
+            </p>
             <dl className="mt-5 rounded-2xl border border-dashed border-line p-4 text-left text-sm">
               <dt className="sr-only">Treatment</dt>
               <dd className="font-semibold">{appointment.service_name}</dd>
@@ -62,6 +69,25 @@ export function BookedDialog({
               <LinkButton href={`/book/${slug}/appointments`} onClick={() => ref.current?.close()}>
                 See my appointments
               </LinkButton>
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() =>
+                  downloadIcs(
+                    "appointment.ics",
+                    buildIcs({
+                      id: appointment.id,
+                      title: `${appointment.service_name} with ${appointment.doctor_name}`,
+                      start: appointment.start_at,
+                      end: appointment.end_at,
+                      location: clinicName,
+                      description: `Booked at ${clinicName}.`,
+                    }),
+                  )
+                }
+              >
+                Add to calendar
+              </Button>
               <Button variant="secondary" type="button" onClick={onAnother}>
                 Book another visit
               </Button>

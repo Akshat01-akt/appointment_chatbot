@@ -23,6 +23,7 @@ const schema = z.object({
 });
 type Values = z.infer<typeof schema>;
 
+const languageOptions = ["English", "Hindi", "Marathi", "Gujarati", "Bengali", "Tamil", "Telugu", "Kannada", "Malayalam", "Punjabi", "Urdu"];
 const area = "rounded-md border border-line bg-surface px-3 py-2.5 text-sm";
 
 export function ConfigForm({ config, canEdit }: { config: ReceptionistConfig; canEdit: boolean }) {
@@ -71,7 +72,15 @@ export function ConfigForm({ config, canEdit }: { config: ReceptionistConfig; ca
             <option value="casual">Casual</option>
           </select>
         </div>
-        <Field id="r-language" label="Language" disabled={!canEdit} error={errors.language?.message} {...register("language")} />
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor="r-language" className="text-sm font-medium">Language</label>
+          <select id="r-language" disabled={!canEdit} className={area} {...register("language")}>
+            {(languageOptions.includes(config.language) ? languageOptions : [config.language, ...languageOptions]).map((l) => (
+              <option key={l} value={l}>{l}</option>
+            ))}
+          </select>
+          {errors.language ? <p className="text-sm text-danger">{errors.language.message}</p> : null}
+        </div>
       </div>
       <div className="flex flex-col gap-1.5">
         <label htmlFor="r-fallback" className="text-sm font-medium">When it can&apos;t help</label>

@@ -3,7 +3,7 @@ import openai
 
 from app.ai.providers.anthropic_llm import AnthropicLLM
 from app.ai.providers.base import EmbeddingProvider, LLMProvider
-from app.ai.providers.embeddings import HashingEmbeddings
+from app.ai.providers.embeddings import HashingEmbeddings, OpenAIEmbeddings
 from app.ai.providers.mock import KnowledgeOnlyLLM
 from app.ai.providers.openai_llm import OpenAILLM
 from app.core.config import get_settings
@@ -58,5 +58,16 @@ def get_llm_provider() -> LLMProvider:
 def get_embedding_provider() -> EmbeddingProvider:
     global _embeddings
     if _embeddings is None:
-        _embeddings = HashingEmbeddings()
+        settings = get_settings()
+        if settings.embeddings_provider == "openai":
+            if settings.openai_api_key is None or not settings.openai_api_key.get_secret_value():
+                raise RuntimeError("EMBEDDINGS_PROVIDER=openai requires OPENAI_API_KEY")
+            _embeddings = OpenAIEmbeddings(
+                openai.AsyncOpenAI(
+                    api_key=settings.openai_api_key.get_secret_value(),
+                    timeout=settings.llm_timeout_seconds,
+                )
+            )
+        else:
+            _embeddings = HashingEmbeddings()
     return _embeddings

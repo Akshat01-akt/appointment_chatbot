@@ -64,7 +64,7 @@ async def test_uploads_are_validated(client: AsyncClient) -> None:
         ("data.txt", b"has a \x00 nul byte", 422),
         ("empty.txt", b"   \n ", 422),
         ("latin.txt", "caf\xe9".encode("latin-1"), 422),
-        ("big.txt", b"a" * 200_001, 413),
+        ("big.txt", b"a" * 5_000_001, 413),
     ]
     for name, data, status in cases:
         r = await client.post(

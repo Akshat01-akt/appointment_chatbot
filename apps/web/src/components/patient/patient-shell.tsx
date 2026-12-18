@@ -74,7 +74,7 @@ export function PatientShell({ children }: { children: React.ReactNode }) {
             {signedIn ? <NotifyButton slug={slug} /> : null}
             <ThemeToggle />
           </div>
-          <nav aria-label="Booking" className="order-3 -mx-1 flex w-full gap-1 overflow-x-auto px-1 sm:order-2 sm:mx-0 sm:w-auto sm:overflow-visible sm:px-0">
+          <nav aria-label="Booking" className="order-3 -mx-1 flex w-full flex-wrap gap-1 px-1 sm:order-2 sm:mx-0 sm:w-auto sm:px-0">
             {tabs.map((t) => {
               const active = pathname === t.href;
               return (

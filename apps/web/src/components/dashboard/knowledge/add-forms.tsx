@@ -25,9 +25,9 @@ function useAdd(onDone: () => void) {
   return { run, error };
 }
 
-export function AddKnowledge({ onDone }: { onDone: () => void }) {
+export function AddKnowledge({ onDone, initialQuestion = "" }: { onDone: () => void; initialQuestion?: string }) {
   const [tab, setTab] = useState<"faq" | "text" | "file">("faq");
-  const [question, setQuestion] = useState("");
+  const [question, setQuestion] = useState(initialQuestion);
   const [answer, setAnswer] = useState("");
   const [title, setTitle] = useState("");
   const [content, setContent] = useState("");
@@ -83,8 +83,9 @@ export function AddKnowledge({ onDone }: { onDone: () => void }) {
         </>
       ) : (
         <div className="flex flex-col gap-1.5">
-          <label htmlFor="kb-file" className="text-sm font-medium">Text or Markdown file (.txt, .md, up to 200 KB)</label>
-          <input id="kb-file" ref={fileRef} type="file" accept=".txt,.md,text/plain,text/markdown" className="text-sm" />
+          <label htmlFor="kb-file" className="text-sm font-medium">PDF, Word or text file (.pdf, .docx, .txt, .md, up to 5 MB)</label>
+          <input id="kb-file" ref={fileRef} type="file" accept=".pdf,.docx,.txt,.md" aria-describedby="kb-file-note" className="text-sm" />
+          <p id="kb-file-note" className="text-sm text-slate">Patients can be told anything in this file, so leave out private or internal material. Scanned pages cannot be read.</p>
         </div>
       )}
       <div className="flex gap-3">

@@ -12,7 +12,8 @@ RESET = "forgot_password"
 
 
 def template(listing: dict[str, Any], kind: str) -> dict[str, Any]:
-    return next(t for t in listing["templates"] if t["type"] == kind)
+    found: dict[str, Any] = next(t for t in listing["templates"] if t["type"] == kind)
+    return found
 
 
 async def test_every_template_starts_as_the_platform_default(

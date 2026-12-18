@@ -3,7 +3,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 
 import { DashboardNav } from "@/components/dashboard/nav";
 import { NotificationBell } from "@/components/dashboard/notification-bell";
@@ -39,6 +39,8 @@ export function SessionGate({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
   const queryClient = useQueryClient();
+  const [openOn, setOpenOn] = useState<string | null>(null);
+  const menuOpen = openOn === pathname; // a phone's menu folds away once another page opens
   const { data, error, isPending, refetch } = useMe();
   const logout = useMutation({
     mutationFn: () => api("/auth/logout", { method: "POST" }),
@@ -89,15 +91,27 @@ export function SessionGate({ children }: { children: React.ReactNode }) {
               {membership ? ` · ${roleLabels[membership.role]}` : ""}
             </p>
           </div>
+          <button
+            type="button"
+            aria-expanded={menuOpen}
+            aria-controls="dashboard-menu"
+            onClick={() => setOpenOn(menuOpen ? null : pathname)}
+            className="mb-1 w-full rounded-md border border-line bg-surface px-3 py-2 text-sm font-medium lg:hidden"
+          >
+            {menuOpen ? "Close menu" : "Menu"}
+          </button>
+          <div id="dashboard-menu" className={`${menuOpen ? "block" : "hidden"} lg:contents`}>
           <DashboardNav />
-          <div className="mt-4 flex items-center gap-2">
-            <NotificationBell />
-            <span className="text-sm text-slate">Notifications</span>
+          <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-3 lg:contents">
+            <div className="flex items-center gap-2 lg:mt-4">
+              <NotificationBell />
+            </div>
+            <ThemeToggle className="lg:mt-4" />
+            <Button type="button" variant="secondary" size="sm" className="lg:mt-4" onClick={() => logout.mutate()} disabled={logout.isPending}>
+              Log out
+            </Button>
           </div>
-          <ThemeToggle className="mt-4" />
-          <Button type="button" variant="secondary" size="sm" className="mt-4" onClick={() => logout.mutate()} disabled={logout.isPending}>
-            Log out
-          </Button>
+          </div>
         </aside>
         <main key={pathname} className="page-in min-w-0 flex-1 pb-10">
           {membership ? (

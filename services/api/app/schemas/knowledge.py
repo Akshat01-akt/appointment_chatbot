@@ -23,7 +23,7 @@ class TextCreate(BaseModel):
 
 class DocumentUpdate(BaseModel):
     title: Title | None = None
-    content: Annotated[TextBlock, Field(min_length=1, max_length=50_000)] | None = None
+    content: Annotated[TextBlock, Field(min_length=1, max_length=200_000)] | None = None
 
 
 class DocumentOut(BaseModel):

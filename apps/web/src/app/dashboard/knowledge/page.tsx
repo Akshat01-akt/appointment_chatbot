@@ -2,7 +2,8 @@
 
 import { useMutation } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "motion/react";
-import { useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useState } from "react";
 
 import { drop } from "@/components/animations/presets";
 import { FormMessage } from "@/components/auth-shell";
@@ -16,9 +17,10 @@ import { useKnowledge } from "@/lib/queries";
 import type { SearchHit } from "@/lib/types";
 import { Loading } from "@/components/ui/loading";
 
-export default function KnowledgePage() {
+function KnowledgeView() {
   const docs = useKnowledge();
-  const [adding, setAdding] = useState(false);
+  const suggested = useSearchParams().get("question") ?? ""; // from "Add answer" on the overview
+  const [adding, setAdding] = useState(suggested !== "");
   const [query, setQuery] = useState("");
   const search = useMutation({
     mutationFn: () => api<SearchHit[]>("/knowledge/search", { body: { query } }),
@@ -47,7 +49,7 @@ export default function KnowledgePage() {
         <AnimatePresence mode="wait" initial={false}>
           {adding ? (
             <motion.div key="form" {...drop}>
-              <AddKnowledge onDone={() => setAdding(false)} />
+              <AddKnowledge onDone={() => setAdding(false)} initialQuestion={suggested} />
             </motion.div>
           ) : (
             <motion.div key="add" {...drop}>
@@ -89,5 +91,13 @@ export default function KnowledgePage() {
         ) : null}
       </section>
     </>
+  );
+}
+
+export default function KnowledgePage() {
+  return (
+    <Suspense>
+      <KnowledgeView />
+    </Suspense>
   );
 }
