@@ -22,6 +22,7 @@ from app.ai.providers.base import (
 )
 from app.ai.tools.definitions import ALL_TOOL_SPECS, ToolContext, run_tool
 from app.core.config import Settings
+from app.models.booking import Appointment, AppointmentStatus
 from app.models.conversation import (
     Conversation,
     ConversationStatus,
@@ -35,6 +36,7 @@ from app.repositories.appointments import CustomerRepository
 from app.repositories.conversations import ConversationRepository
 from app.repositories.masters import MasterRepository
 from app.repositories.scheduling import ServiceRepository, StaffRepository
+from app.services.appointments import AppointmentService
 from app.services.knowledge import KnowledgeService
 from app.services.notifications import notify_staff_handoff
 from app.services.specialty_routing import is_emergency
@@ -43,6 +45,7 @@ log = structlog.get_logger()
 
 HISTORY_LIMIT = 30
 MAX_TOOL_RESULT_CHARS = 6000
+REMEMBERED_CHECKS = 3
 UNAVAILABLE_REPLY = "I'm having trouble right now. A team member will follow up with you here."
 HUMAN_REPLY = "A team member has this conversation and will reply here soon."
 HANDOFF_NOTICE = "I've passed this to our team. A team member will reply here soon."
@@ -127,7 +130,7 @@ class ChatOrchestrator:
             config=self.config,
             hits=hits,
             now_local=now.astimezone(_tz(self.organization.timezone)),
-            directory=await self._directory(conversation),
+            directory=await self._directory(conversation) + await self._earlier_facts(conversation),
         )
         history = await self._history(conversation)
         ctx = ToolContext(
@@ -299,6 +302,58 @@ class ChatOrchestrator:
                 f"confirmation_id {pending['id']}"
             )
         return "\n".join(lines) + "\n"
+
+    async def _earlier_facts(self, conversation: Conversation) -> str:
+        """What earlier turns really did. History holds only message text, so without this the
+        model doubts times it did check, or calls a time it booked itself "unavailable"."""
+        org_id = self.organization.id
+        lines: list[str] = []
+        rows = await self.conversations.messages(org_id, conversation.id)
+        results = [
+            (t["tool"], t["result"]) for m in rows for t in m.tool_trace or [] if not t.get("error")
+        ]
+        checks = [r for tool, r in results if tool == "check_availability"]
+        listings = [r for tool, r in results if tool == "list_doctors_for_specialty"]
+        if checks or listings:
+            lines.append(
+                "Availability you checked earlier in this chat (real results, so do not say you "
+                "had not checked; a time may have been taken since):"
+            )
+        for check in checks[-REMEMBERED_CHECKS:]:
+            times = ", ".join(a["local_time"] for a in check["available"]) or "nothing free"
+            lines.append(f"- {_escape(check['service'])} on {check['date']}: {times}")
+        for listing in listings[-1:]:
+            for doctor in listing.get("doctors", []):
+                slot = doctor["next_free_slot"]
+                if slot:
+                    lines.append(
+                        f"- Next free for {_escape(doctor['name'])}: {slot['local_time']} "
+                        f"for {_escape(slot['service'])} only"
+                    )
+
+        result = await self.db.execute(
+            select(Appointment)
+            .where(
+                Appointment.organization_id == org_id,
+                Appointment.conversation_id == conversation.id,
+                Appointment.status == AppointmentStatus.CONFIRMED,
+                Appointment.end_at > datetime.now(UTC),
+            )
+            .order_by(Appointment.start_at)
+        )
+        booked = list(result.scalars())
+        if booked:
+            lines.append(
+                "Already booked in this chat (done and confirmed). If the customer repeats their "
+                "yes or asks for one of these again, tell them it is booked; do not check or book "
+                "it again, and do not call that time unavailable:"
+            )
+            zone = _tz(self.organization.timezone)
+            service = AppointmentService(self.db, org_id, self.organization.timezone)
+            for a in await service.present(booked):
+                when = a.start_at.astimezone(zone).strftime("%a %d %b %Y, %I:%M %p")
+                lines.append(f"- {_escape(a.service_name)} with {_escape(a.staff_name)} on {when}")
+        return "".join(f"{line}\n" for line in lines)
 
     async def _customer_message_count(self, conversation: Conversation) -> int:
         result = await self.db.execute(

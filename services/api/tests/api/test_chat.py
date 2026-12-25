@@ -507,3 +507,56 @@ async def test_a_second_message_during_a_reply_is_refused_not_interleaved(
     # Once the first reply is done, the next message goes through.
     install([say("next")])
     assert (await visitor_chat(a, slug, "q3", token))["reply"] == "next"
+
+
+async def test_later_turns_are_told_what_was_checked_and_booked_earlier(
+    client_factory: ClientFactory,
+) -> None:
+    """Only message text survives between turns, so without these facts a live model takes back
+    times it did check, and calls a time "unavailable" when it booked that time itself."""
+    owner, visitor = client_factory(), client_factory()
+    salon = await published_salon(owner, lead_time_minutes=0)
+    slug = await slug_of(owner)
+    start = local_start(3, 11)
+
+    install(
+        [
+            call("check_availability", {"service_id": salon.service_id, "date": local_day(3)}),
+            say("11:00 AM is free."),
+        ]
+    )
+    token = (await visitor_chat(visitor, slug, "haircut in 3 days"))["conversation_token"]
+
+    llm = install(
+        [
+            call(
+                "prepare_booking",
+                {
+                    "service_id": salon.service_id,
+                    "start_at": iso(start),
+                    "customer_name": "Asha",
+                    "customer_email": "asha@example.com",
+                    "consent_to_contact": True,
+                },
+            ),
+            say("Shall I book it?"),
+        ]
+    )
+    await visitor_chat(visitor, slug, "I'm Asha, asha@example.com, contact me", token)
+    checked = llm.calls[0].system
+    assert "Availability you checked earlier in this chat" in checked
+    assert f"Haircut on {local_day(3)}" in checked and "09:00 AM" in checked
+    assert "Already booked in this chat" not in checked
+
+    install([call("confirm_pending_action", {"confirmation_id": await pending_id()}), say("Done.")])
+    await visitor_chat(visitor, slug, "yes", token)
+
+    llm = install([say("You're already booked.")])
+    await visitor_chat(visitor, slug, "yes, confirm", token)
+    booked = llm.calls[0].system.split("Already booked in this chat")[1]
+    assert "Haircut with Meera Shah" in booked and "11:00 AM" in booked
+
+    other = install([say("Hello!")])
+    await visitor_chat(visitor, slug, "hi")  # a different visitor learns nothing of it
+    assert "Already booked in this chat" not in other.calls[0].system
+    assert "Availability you checked earlier" not in other.calls[0].system

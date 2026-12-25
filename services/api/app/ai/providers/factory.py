@@ -47,6 +47,7 @@ def get_llm_provider() -> LLMProvider:
                 openai.AsyncOpenAI(
                     api_key=settings.openai_api_key.get_secret_value(),
                     timeout=settings.llm_timeout_seconds,
+                    base_url=settings.openai_base_url or None,
                 ),
                 model=settings.openai_model,
             )

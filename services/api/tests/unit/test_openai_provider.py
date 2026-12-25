@@ -203,3 +203,22 @@ def test_factory_builds_openai_and_requires_a_key(monkeypatch: pytest.MonkeyPatc
     )
     assert isinstance(factory.get_llm_provider(), OpenAILLM)
     monkeypatch.setattr(factory, "_llm", None)
+
+
+@pytest.mark.parametrize(
+    ("configured", "expected"),
+    [("", "https://api.openai.com/v1/"), ("https://llm.example/v1", "https://llm.example/v1/")],
+)
+def test_factory_can_point_at_another_openai_compatible_service(
+    monkeypatch: pytest.MonkeyPatch, configured: str, expected: str
+) -> None:
+    monkeypatch.delenv("OPENAI_BASE_URL", raising=False)
+    monkeypatch.setattr(factory, "_llm", None)
+    monkeypatch.setattr(factory, "_llm_override", None)
+    settings = _settings(
+        llm_provider="openai", openai_api_key=SecretStr("k"), openai_base_url=configured
+    )
+    monkeypatch.setattr(factory, "get_settings", lambda: settings)
+    llm = factory.get_llm_provider()
+    assert isinstance(llm, OpenAILLM)
+    assert str(llm._client.base_url) == expected

@@ -148,7 +148,7 @@ async def test_full_flow_need_to_specialty_to_doctor_to_booking(seeded: ClientFa
     assert slot["service"] == "Acne Treatment Review"
     assert slot["service_id"] == await _service_named(owner, "Acne Treatment Review")
 
-    install(
+    later = install(
         [
             call(
                 "prepare_booking",
@@ -165,6 +165,9 @@ async def test_full_flow_need_to_specialty_to_doctor_to_booking(seeded: ClientFa
     second = await visitor_chat(
         visitor, slug, "That works. Priya Nair, priya@example.com, you may contact me", token
     )
+    # The next turn is told about the slot it offered, so it does not take it back.
+    offered = f"Next free for Dr Kavya Iyer: {slot['local_time']} for Acne Treatment Review"
+    assert offered in later.calls[0].system
     assert "Acne Treatment Review with Dr Kavya Iyer" in second["reply"]
     confirmation = await pending_id()
     assert confirmation

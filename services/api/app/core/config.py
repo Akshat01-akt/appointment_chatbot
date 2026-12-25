@@ -54,6 +54,8 @@ class Settings(BaseSettings):
     openai_api_key: SecretStr | None = None
     llm_model: str = "claude-opus-5-5"  # Anthropic model
     openai_model: str = "gpt-4.1"
+    # Another OpenAI-compatible service (for example one with a free tier). Empty: OpenAI itself.
+    openai_base_url: str = ""
     llm_max_tokens: int = Field(default=1024, ge=64, le=8192)
     llm_effort: Literal["low", "medium", "high"] | None = "low"
     llm_refusal_fallback: bool = True  # server-side fallback when a safety classifier declines

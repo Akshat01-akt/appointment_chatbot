@@ -124,6 +124,8 @@ Run the web app on port **3000**: the API's CSRF check allows only `WEB_BASE_URL
   or `LLM_PROVIDER=openai` + `OPENAI_API_KEY=sk-...` (optional `OPENAI_MODEL`, default `gpt-4.1`).
   Compose passes them to `api` and `worker`; `services/api/.env` is only read when running the API
   outside Docker. Then `docker compose up -d --build api worker`.
+- Claude model: `LLM_MODEL` (default `claude-opus-5-5`). For Haiku set `LLM_MODEL=claude-haiku-5-5` and
+  `LLM_REFUSAL_FALLBACK=false` (Haiku has no server-side refusal fallback).
 - Try it: sign in, open **Receptionist** → *Try* chat. Publish it, then chat publicly with
   `POST /api/v1/public/<org-slug>/chat`.
 
