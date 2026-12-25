@@ -560,3 +560,20 @@ async def test_later_turns_are_told_what_was_checked_and_booked_earlier(
     await visitor_chat(visitor, slug, "hi")  # a different visitor learns nothing of it
     assert "Already booked in this chat" not in other.calls[0].system
     assert "Availability you checked earlier" not in other.calls[0].system
+
+
+async def test_the_model_is_given_prices_and_contact_details_up_front(
+    client: AsyncClient, client_factory: ClientFactory
+) -> None:
+    salon = await published_salon(client, price_minor=600000)
+    branch = (await client.get("/api/v1/locations")).json()[0]
+    r = await client.patch(
+        f"/api/v1/locations/{branch['id']}",
+        json={"address": "12 MG Road, Pune", "phone": "+912012345678"},
+    )
+    assert r.status_code == 200, r.text
+    llm = install([say("ok")])
+    await visitor_chat(client_factory(), await slug_of(salon.client), "how much is it?")
+    system = llm.calls[0].system
+    assert "6000.00" in system
+    assert "12 MG Road, Pune" in system and "+912012345678" in system

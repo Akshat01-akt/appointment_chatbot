@@ -2,6 +2,8 @@ import hashlib
 import math
 import re
 
+import openai
+
 # The pgvector column is fixed at this size. A real embedding adapter must produce the same
 # dimension (or the column must be migrated).
 EMBEDDING_DIMENSIONS = 256
@@ -32,6 +34,7 @@ class HashingEmbeddings:
     """
 
     dimensions = EMBEDDING_DIMENSIONS
+    min_score = 0.15
 
     async def embed(self, texts: list[str]) -> list[list[float]]:
         return [self._one(t) for t in texts]
@@ -45,3 +48,26 @@ class HashingEmbeddings:
             vec[index] += sign
         norm = math.sqrt(sum(v * v for v in vec))
         return [v / norm for v in vec] if norm else vec
+
+
+class OpenAIEmbeddings:
+    """Embeddings by meaning. Sends the text to OpenAI."""
+
+    dimensions = EMBEDDING_DIMENSIONS
+    min_score = 0.25
+    model = "text-embedding-3-small"
+    batch_size = 100  # well under the per-request token limit at 800 characters a chunk
+
+    def __init__(self, client: openai.AsyncOpenAI) -> None:
+        self._client = client
+
+    async def embed(self, texts: list[str]) -> list[list[float]]:
+        vectors: list[list[float]] = []
+        for start in range(0, len(texts), self.batch_size):
+            response = await self._client.embeddings.create(
+                model=self.model,
+                input=texts[start : start + self.batch_size],
+                dimensions=self.dimensions,
+            )
+            vectors += [item.embedding for item in response.data]
+        return vectors

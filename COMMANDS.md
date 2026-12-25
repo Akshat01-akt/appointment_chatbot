@@ -126,6 +126,11 @@ Run the web app on port **3000**: the API's CSRF check allows only `WEB_BASE_URL
   outside Docker. Then `docker compose up -d --build api worker`.
 - Claude model: `LLM_MODEL` (default `claude-opus-5-5`). For Haiku set `LLM_MODEL=claude-haiku-5-5` and
   `LLM_REFUSAL_FALLBACK=false` (Haiku has no server-side refusal fallback).
+- Knowledge search: `EMBEDDINGS_PROVIDER=hash` (default) matches words; `openai` matches meaning and sends document
+  text and patients' questions to OpenAI. Set it in the root `.env`, `docker compose up -d --build api worker`, then
+  re-index stored documents once: `docker compose exec api python -m app.reindex_knowledge`.
+- Files: **Knowledge > Add > File** takes PDF, Word, `.txt` and `.md` up to 5 MB, 200,000 characters and 100 PDF pages.
+  Scanned (picture-only) PDFs are refused.
 - Try it: sign in, open **Receptionist** → *Try* chat. Publish it, then chat publicly with
   `POST /api/v1/public/<org-slug>/chat`.
 
@@ -312,3 +317,13 @@ docker compose exec redis redis-cli                                  # open a Re
   (the test suite does this itself at start) and re-run.
 - Cannot log in from another port: the API only allows the origin in `WEB_BASE_URL` (default
   `http://localhost:3000`).
+
+
+## Deploying (staging / AWS) — see `docs/DEPLOYMENT.md`
+```
+cp deploy/.env.production.example .env     # on the server; fill in DOMAIN, passwords, keys
+./deploy/deploy.sh                         # build + start (migrations run automatically); repeat to update
+docker compose -f docker-compose.prod.yml ps
+docker compose -f docker-compose.prod.yml logs -f api
+```
+New variables for production: `DOMAIN`, `ENVIRONMENT`, `POSTGRES_PASSWORD`, `SECRETS_ENCRYPTION_KEY`, `LLM_PROVIDER`, `EMAIL_FROM`, `SMTP_*`.

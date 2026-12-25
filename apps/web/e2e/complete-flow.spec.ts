@@ -64,6 +64,7 @@ test("complete flow: patient books two doctors; owner, receptionist and doctor e
     const days = patient.getByRole("group", { name: "Choose a day" });
     await days.locator("button:enabled").nth(1).click();
     await patient.getByRole("button", { name: timeButtons }).first().click();
+    await patient.getByRole("button", { name: "Booked here before? Sign in with a code" }).click();
     await patient.getByLabel("Email").fill(email);
     await patient.getByRole("button", { name: "Email me a code" }).click();
     await patient.getByLabel("6-digit code").fill(await signInCode(email));

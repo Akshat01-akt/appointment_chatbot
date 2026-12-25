@@ -56,14 +56,14 @@ export function DocRow({ doc, index = 0 }: { doc: KnowledgeDoc; index?: number }
           <label htmlFor={`edit-${doc.id}`} className="sr-only">Content of {doc.title}</label>
           <textarea id={`edit-${doc.id}`} rows={6} value={content} onChange={(e) => setContent(e.target.value)} className="rounded-md border border-line bg-surface px-3 py-2.5 text-sm" />
           <div className="flex gap-3">
-            <Button onClick={() => { setError(null); save.mutate(); }} disabled={save.isPending}>{save.isPending ? "Saving…" : "Save and re-index"}</Button>
+            <Button onClick={() => { setError(null); save.mutate(); }} disabled={save.isPending}>{save.isPending ? "Saving…" : "Save changes"}</Button>
             <Button variant="secondary" onClick={() => { setEditing(false); setContent(doc.content); }}>Cancel</Button>
           </div>
         </motion.div>
       ) : (
         <motion.div key="actions" {...drop} className="mt-2 flex gap-4 text-sm">
           <Button type="button" variant="secondary" size="sm" onClick={() => setEditing(true)} aria-label={`Edit ${doc.title}`}>Edit</Button>
-          <Button type="button" variant="ghost" size="sm" onClick={() => reindex.mutate()} aria-label={`Re-index ${doc.title}`}>Re-index</Button>
+          <Button type="button" variant="ghost" size="sm" onClick={() => reindex.mutate()} aria-label={`Refresh ${doc.title}`} title="Re-read this text so Maya uses the latest version">Refresh</Button>
           <Button type="button" variant="danger-outline" size="sm" onClick={() => remove.mutate()} aria-label={`Delete ${doc.title}`}>Delete</Button>
         </motion.div>
       )}

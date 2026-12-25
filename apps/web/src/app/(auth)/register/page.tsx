@@ -31,6 +31,7 @@ function RegisterForm() {
   const invited = next?.startsWith("/accept-invitation") ?? false;
   const queryClient = useQueryClient();
   const [formError, setFormError] = useState<string | null>(null);
+  const [showPassword, setShowPassword] = useState(false);
   const {
     register,
     handleSubmit,
@@ -65,7 +66,13 @@ function RegisterForm() {
         )}
         <Field id="full_name" label="Your name" autoComplete="name" error={errors.full_name?.message} {...register("full_name")} />
         <Field id="email" label="Work email" type="email" autoComplete="email" error={errors.email?.message} {...register("email")} />
-        <Field id="password" label="Password" type="password" autoComplete="new-password" error={errors.password?.message} {...register("password")} />
+        <div className="flex flex-col gap-1.5">
+          <Field id="password" label="Password" type={showPassword ? "text" : "password"} autoComplete="new-password" placeholder="At least 12 characters" error={errors.password?.message} {...register("password")} />
+          <label className="flex items-center gap-2 text-sm text-slate">
+            <input type="checkbox" checked={showPassword} onChange={(e) => setShowPassword(e.target.checked)} />
+            Show what I type
+          </label>
+        </div>
         <Button type="submit" disabled={isSubmitting}>
           {isSubmitting ? "Creating account…" : "Create account"}
         </Button>

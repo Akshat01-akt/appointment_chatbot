@@ -24,6 +24,7 @@ from app.ai.tools.definitions import ALL_TOOL_SPECS, ToolContext, run_tool
 from app.core.config import Settings
 from app.models.booking import Appointment, AppointmentStatus
 from app.models.conversation import (
+    UNAVAILABLE_REASON,
     Conversation,
     ConversationStatus,
     Message,
@@ -34,6 +35,7 @@ from app.models.masters import Specialty
 from app.models.organization import Organization
 from app.repositories.appointments import CustomerRepository
 from app.repositories.conversations import ConversationRepository
+from app.repositories.locations import LocationRepository
 from app.repositories.masters import MasterRepository
 from app.repositories.scheduling import ServiceRepository, StaffRepository
 from app.services.appointments import AppointmentService
@@ -157,9 +159,7 @@ class ChatOrchestrator:
             except (LLMError, TimeoutError, Exception) as error:
                 log.exception("llm_failed", conversation_id=str(conversation.id))
                 trace.append({"event": "llm_unavailable", "error": type(error).__name__})
-                return self._handoff(
-                    conversation, "The assistant was unavailable.", UNAVAILABLE_REPLY, trace
-                )
+                return self._handoff(conversation, UNAVAILABLE_REASON, UNAVAILABLE_REPLY, trace)
 
             if response.stop == "refusal":
                 trace.append({"event": "refusal"})
@@ -257,7 +257,16 @@ class ChatOrchestrator:
         specialties = {s.id: s for s in await MasterRepository(self.db).specialties_for(org_id)}
         names = {s.id: s.name for s in services}
         lines = ["Directory (copy ids exactly; never invent one):", "Services:"]
-        lines += [f"- {_escape(s.name)}: service_id {s.id}" for s in services]
+        lines += [
+            f"- {_escape(s.name)}: {s.price_minor / 100:.2f} {s.currency}, "
+            f"{s.duration_minutes} minutes; service_id {s.id}"
+            for s in services
+        ]
+        lines.append("Branches (address and contact details):")
+        for branch in await LocationRepository(self.db).list_active(org_id):
+            details = [branch.address, branch.phone, branch.email]
+            known_details = "; ".join(_escape(d) for d in details if d) or "not provided"
+            lines.append(f"- {_escape(branch.name)}: {known_details}")
         lines.append("Staff:")
         used: dict[uuid.UUID, Specialty] = {}
         for m in staff:

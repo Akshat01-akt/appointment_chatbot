@@ -1,14 +1,16 @@
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.conversation import (
+    UNAVAILABLE_REASON,
     Conversation,
     ConversationChannel,
     ConversationStatus,
     Message,
+    MessageRole,
     ReceptionistConfig,
 )
 
@@ -78,6 +80,46 @@ class ConversationRepository:
             query.order_by(Conversation.last_message_at.desc().nulls_last()).limit(200)
         )
         return list(result.scalars())
+
+    async def insights(
+        self, org_id: uuid.UUID, since: datetime
+    ) -> tuple[int, int, list[tuple[Conversation, str | None]]]:
+        """Chats since `since` (no previews), and the handed-over ones with their first question."""
+        recent = (
+            Conversation.organization_id == org_id,
+            Conversation.channel != ConversationChannel.PREVIEW,
+            Conversation.created_at >= since,
+        )
+        total = await self.db.scalar(select(func.count()).select_from(Conversation).where(*recent))
+        handed_total = await self.db.scalar(
+            select(func.count())
+            .select_from(Conversation)
+            .where(*recent, Conversation.handoff_reason.is_not(None))
+        )
+        handed = list(
+            (
+                await self.db.execute(
+                    select(Conversation)
+                    .where(
+                        *recent,
+                        Conversation.handoff_reason.is_not(None),
+                        Conversation.handoff_reason != UNAVAILABLE_REASON,
+                    )
+                    .order_by(Conversation.created_at.desc())
+                    .limit(50)
+                )
+            ).scalars()
+        )
+        rows: list[tuple[Conversation, str | None]] = []
+        for c in handed:
+            first = await self.db.scalar(
+                select(Message.content)
+                .where(Message.conversation_id == c.id, Message.role == MessageRole.CUSTOMER)
+                .order_by(Message.created_at, Message.id)
+                .limit(1)
+            )
+            rows.append((c, first))
+        return total or 0, handed_total or 0, rows
 
     async def messages(self, org_id: uuid.UUID, conversation_id: uuid.UUID) -> list[Message]:
         result = await self.db.execute(

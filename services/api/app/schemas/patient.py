@@ -1,7 +1,7 @@
 import uuid
 from typing import Annotated
 
-from pydantic import AwareDatetime, BaseModel, EmailStr, Field, field_validator
+from pydantic import AwareDatetime, BaseModel, EmailStr, Field, field_validator, model_validator
 
 from app.schemas.common import SingleLine, TextBlock
 
@@ -52,6 +52,20 @@ class PatientReschedule(BaseModel):
 
 class PatientCancel(BaseModel):
     reason: Annotated[TextBlock, Field(max_length=500)] | None = None
+
+
+class GuestBooking(PatientBooking):
+    """A booking by someone who has not signed in: they must be reachable by email or phone."""
+
+    email: EmailStr | None = None
+
+    @model_validator(mode="after")
+    def _reachable(self) -> "GuestBooking":
+        if self.email is not None:
+            self.email = self.email.strip().lower()
+        if self.email is None and not (self.phone and self.phone.strip()):
+            raise ValueError("Give an email address or a phone number so the clinic can reach you.")
+        return self
 
 
 class PatientAppointmentOut(BaseModel):

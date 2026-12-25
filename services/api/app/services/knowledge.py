@@ -5,33 +5,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.providers.base import EmbeddingProvider
 from app.ai.retrieval.chunking import chunk_text
+from app.ai.retrieval.extract import MAX_CONTENT_CHARS
 from app.core.errors import AppError
 from app.models.knowledge import DocumentKind, DocumentStatus, KnowledgeDocument
 from app.repositories.knowledge import KnowledgeRepository, SearchHit
 
 log = structlog.get_logger()
-
-MAX_CONTENT_CHARS = 50_000
-MAX_UPLOAD_BYTES = 200_000
-ALLOWED_UPLOAD_SUFFIXES = (".txt", ".md")
-MIN_SCORE = 0.15
-
-
-def decode_upload(filename: str, data: bytes) -> str:
-    """Validate an uploaded file and return its text. Only plain text and Markdown for now."""
-    if not filename.lower().endswith(ALLOWED_UPLOAD_SUFFIXES):
-        raise AppError(422, "unsupported_file", "Upload a .txt or .md file.")
-    if len(data) > MAX_UPLOAD_BYTES:
-        raise AppError(413, "file_too_large", f"Files can be up to {MAX_UPLOAD_BYTES // 1000} KB.")
-    if b"\x00" in data:
-        raise AppError(422, "unsupported_file", "This file does not look like plain text.")
-    try:
-        text = data.decode("utf-8")
-    except UnicodeDecodeError:
-        raise AppError(422, "unsupported_file", "Files must be UTF-8 text.") from None
-    if not text.strip():
-        raise AppError(422, "empty_file", "This file is empty.")
-    return text
 
 
 class KnowledgeService:
@@ -114,8 +93,12 @@ class KnowledgeService:
     async def search(self, query: str, limit: int = 4) -> list[SearchHit]:
         if not query.strip():
             return []
-        (vector,) = await self.embedder.embed([query])
-        return await self.repo.search(self.org_id, vector, limit, MIN_SCORE)
+        try:
+            (vector,) = await self.embedder.embed([query])
+        except Exception:  # an outside provider being down must not break the chat
+            log.exception("knowledge_search_failed")
+            return []
+        return await self.repo.search(self.org_id, vector, limit, self.embedder.min_score)
 
     async def _require(self, document_id: uuid.UUID) -> KnowledgeDocument:
         document = await self.repo.get(self.org_id, document_id)

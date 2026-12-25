@@ -1,3 +1,4 @@
+import asyncio
 import uuid
 from typing import Annotated
 
@@ -6,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.providers.base import EmbeddingProvider
 from app.ai.providers.factory import get_embedding_provider
+from app.ai.retrieval.extract import MAX_UPLOAD_BYTES, extract_text
 from app.core.permissions import Permission
 from app.db.session import get_session
 from app.dependencies.auth import TenantContext, require_permission
@@ -19,7 +21,7 @@ from app.schemas.knowledge import (
     SearchRequest,
     TextCreate,
 )
-from app.services.knowledge import KnowledgeService, decode_upload
+from app.services.knowledge import KnowledgeService
 
 router = APIRouter(prefix="/knowledge", tags=["knowledge"])
 
@@ -65,8 +67,8 @@ async def upload_document(
     embedder: EmbeddingProvider = Depends(get_embedding_provider),
 ) -> DocumentOut:
     name = (file.filename or "upload.txt")[:255]
-    data = await file.read(200_001)  # one byte over the limit is enough to reject
-    text = decode_upload(name, data)
+    data = await file.read(MAX_UPLOAD_BYTES + 1)  # one byte over the limit is enough to reject
+    text = await asyncio.to_thread(extract_text, name, data)  # parsing must not stall other calls
     document = await _service(ctx, db, embedder).add_text(name, text, DocumentKind.FILE, name)
     return DocumentOut.model_validate(document)
 

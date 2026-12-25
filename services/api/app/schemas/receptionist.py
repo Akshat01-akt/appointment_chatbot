@@ -86,3 +86,16 @@ class ConversationDetail(ConversationOut):
 
 class StaffReply(BaseModel):
     content: Annotated[TextBlock, Field(min_length=1, max_length=2000)]
+
+
+class UnansweredQuestion(BaseModel):
+    conversation_id: uuid.UUID
+    question: str
+    reason: str
+
+
+class Insights(BaseModel):
+    days: int
+    chats: int
+    handed_to_person: int
+    unanswered: list[UnansweredQuestion]

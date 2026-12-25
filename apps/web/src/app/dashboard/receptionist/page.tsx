@@ -43,7 +43,7 @@ export default function ReceptionistPage() {
             <span aria-hidden className="live-dot" data-state={c.status} />
             {statusText[c.status]}
           </p>
-          {org.data ? <p className="text-sm text-slate">Public name: <code>{org.data.slug}</code></p> : null}
+          {org.data ? <p className="text-sm text-slate">Booking page: <code>/book/{org.data.slug}</code></p> : null}
         </div>
         {canEdit ? (
           c.status === "published" ? (

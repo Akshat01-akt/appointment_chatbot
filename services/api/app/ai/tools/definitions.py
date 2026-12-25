@@ -29,6 +29,7 @@ from app.repositories.scheduling import AvailabilityRepository, ServiceRepositor
 from app.schemas.appointment import AppointmentCreate, AppointmentReschedule, CustomerInput
 from app.services.appointments import Actor, AppointmentService
 from app.services.knowledge import KnowledgeService
+from app.services.other_clinics import find_other_clinics as search_other_clinics
 from app.services.scheduling import AvailabilityService
 from app.services.specialty_routing import (
     clinic_uses_specialties,
@@ -87,6 +88,10 @@ class NoArgs(ToolArgs):
 
 class FindSpecialtyArgs(ToolArgs):
     need: Annotated[str, Field(min_length=1, max_length=500)]
+
+
+class FindOtherClinicsArgs(ToolArgs):
+    service: Annotated[str, Field(min_length=1, max_length=100)]
 
 
 class ListDoctorsArgs(ToolArgs):
@@ -223,6 +228,31 @@ async def list_services(ctx: ToolContext, args: NoArgs) -> dict[str, Any]:
     }
 
 
+async def find_other_clinics(ctx: ToolContext, args: FindOtherClinicsArgs) -> dict[str, Any]:
+    found = await search_other_clinics(ctx.db, ctx.org_id, args.service)
+    if not found:
+        return {
+            "clinics": [],
+            "note": "No other clinic on this platform lists that. Say you do not know of another "
+            "clinic that offers it, and offer a team member.",
+        }
+    base = get_settings().web_base_url.rstrip("/")
+    return {
+        "clinics": [
+            {
+                "name": c.name,
+                "address": c.address,
+                "phone": c.phone,
+                "booking_link": f"{base}/book/{c.slug}",
+                "offers": c.offers,
+            }
+            for c in found
+        ],
+        "note": "Public listings of other clinics. Share only these details and say nothing else "
+        "about them. You cannot book with them; the patient uses the link or phone.",
+    }
+
+
 async def get_business_hours(ctx: ToolContext, args: NoArgs) -> dict[str, Any]:
     staff = [m for m in await StaffRepository(ctx.db).list_all(ctx.org_id) if m.is_active]
     rules = await AvailabilityRepository(ctx.db).rules(ctx.org_id, [m.id for m in staff])
@@ -355,8 +385,9 @@ async def find_specialty(ctx: ToolContext, args: FindSpecialtyArgs) -> dict[str,
             "status": "none",
             "candidates": [],
             "next_step": "Ask one short clarifying question about what they need. If it still "
-            "does not match, say plainly that this clinic does not treat that. If they asked for "
-            "a service or doctor listed in the directory, help with that instead.",
+            "does not match, say plainly that this clinic does not treat that, then call "
+            "find_other_clinics. If they asked for a service or doctor listed in the directory, "
+            "help with that instead.",
         }
     ids = [c["specialty_id"] for c in candidates]
     _set_routing(ctx, ids[0] if found.status == "match" else None, ids)
@@ -428,8 +459,8 @@ async def list_doctors_for_specialty(ctx: ToolContext, args: ListDoctorsArgs) ->
     ]
     if not listed:
         next_step = (
-            "Say plainly that this clinic does not treat that. Do not offer another doctor, "
-            "specialty, service or clinic."
+            "Say plainly that this clinic does not treat that, then call find_other_clinics. "
+            "Do not offer another doctor, specialty or service of this clinic."
         )
     else:
         next_step = (
@@ -741,6 +772,14 @@ TOOLS: dict[str, Tool] = {
             "clinic_treats false means the clinic does not treat that.",
             ListDoctorsArgs,
             list_doctors_for_specialty,
+        ),
+        Tool(
+            "find_other_clinics",
+            "Find other clinics that offer a service or doctor type this clinic does not. Call it "
+            "only after you have said this clinic does not provide it. service is a short name "
+            "such as 'cardiology' or 'root canal'.",
+            FindOtherClinicsArgs,
+            find_other_clinics,
         ),
         Tool(
             "check_availability",

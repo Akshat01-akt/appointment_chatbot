@@ -1,0 +1,134 @@
+# Staging / production stack: HTTPS in front, nothing but Caddy reachable from outside.
+#   cp deploy/.env.production.example .env  (fill it in)  then  ./deploy/deploy.sh
+name: ai-receptionist-prod
+
+x-api-env: &api-env
+  ENVIRONMENT: ${ENVIRONMENT:-production}
+  DATABASE_URL: postgresql://receptionist:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@db:5432/ai_receptionist
+  REDIS_URL: redis://redis:6379/0
+  WEB_BASE_URL: https://${DOMAIN:?set DOMAIN}
+  CORS_ORIGINS: '["https://${DOMAIN}"]'
+  SECRETS_ENCRYPTION_KEY: ${SECRETS_ENCRYPTION_KEY:?set SECRETS_ENCRYPTION_KEY}
+  SMTP_HOST: ${SMTP_HOST:?set SMTP_HOST}
+  SMTP_PORT: ${SMTP_PORT:-587}
+  SMTP_USERNAME: ${SMTP_USERNAME:-}
+  SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+  SMTP_SECURITY: ${SMTP_SECURITY:-starttls}
+  EMAIL_FROM: ${EMAIL_FROM:?set EMAIL_FROM}
+  SMS_BACKEND: ${SMS_BACKEND:-none}
+  SMS_DAILY_LIMIT: ${SMS_DAILY_LIMIT:-45}
+  SMS_MONTHLY_LIMIT: ${SMS_MONTHLY_LIMIT:-280}
+  TEXTBEE_API_KEY: ${TEXTBEE_API_KEY:-}
+  TEXTBEE_DEVICE_ID: ${TEXTBEE_DEVICE_ID:-}
+  PUSH_BACKEND: ${PUSH_BACKEND:-none}
+  FIREBASE_PROJECT_ID: ${FIREBASE_PROJECT_ID:-}
+  FIREBASE_CREDENTIALS_FILE: ${FIREBASE_CREDENTIALS_FILE:-}
+  VOICE_WEBHOOK_SECRET: ${VOICE_WEBHOOK_SECRET:-}
+  EXOTEL_STREAM_KEY: ${EXOTEL_STREAM_KEY:-}
+  EXOTEL_STREAM_TOKEN: ${EXOTEL_STREAM_TOKEN:-}
+  VOICE_STT: ${VOICE_STT:-fake}
+  VOICE_VAD: ${VOICE_VAD:-energy}
+  VOICE_TTS: ${VOICE_TTS:-fake}
+  LLM_PROVIDER: ${LLM_PROVIDER:?set LLM_PROVIDER (anthropic or openai)}
+  LLM_MODEL: ${LLM_MODEL:-claude-haiku-5-5}
+  LLM_REFUSAL_FALLBACK: ${LLM_REFUSAL_FALLBACK:-false}
+  EMBEDDINGS_PROVIDER: ${EMBEDDINGS_PROVIDER:-hash}
+  ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+  OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+  OPENAI_MODEL: ${OPENAI_MODEL:-gpt-4.1-mini}
+
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: receptionist
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      POSTGRES_DB: ai_receptionist
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U receptionist -d ai_receptionist"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  api:
+    build: ./services/api
+    restart: unless-stopped
+    environment: *api-env
+    # Migrations first, then the server. --proxy-headers makes rate limits use the visitor's real
+    # address; safe because only Caddy and the web container can reach this port.
+    command: ["sh", "-c", "alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --proxy-headers --forwarded-allow-ips='*'"]
+    volumes:
+      - ./secrets:/run/secrets:ro
+    depends_on:
+      db: {condition: service_healthy}
+      redis: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:8000/health')"]
+      interval: 10s
+      timeout: 3s
+      retries: 12
+      start_period: 20s
+
+  worker:
+    build: ./services/api
+    restart: unless-stopped
+    command: ["arq", "app.workers.settings.WorkerSettings"]
+    environment: *api-env
+    volumes:
+      - ./secrets:/run/secrets:ro
+    depends_on:
+      api: {condition: service_healthy}
+
+  web:
+    build:
+      context: ./apps/web
+      args:
+        API_URL: http://api:8000
+        NEXT_PUBLIC_SITE_URL: https://${DOMAIN}
+        NEXT_PUBLIC_FIREBASE_API_KEY: ${NEXT_PUBLIC_FIREBASE_API_KEY:-}
+        NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: ${NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN:-}
+        NEXT_PUBLIC_FIREBASE_PROJECT_ID: ${NEXT_PUBLIC_FIREBASE_PROJECT_ID:-}
+        NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET: ${NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET:-}
+        NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID: ${NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID:-}
+        NEXT_PUBLIC_FIREBASE_APP_ID: ${NEXT_PUBLIC_FIREBASE_APP_ID:-}
+        NEXT_PUBLIC_FIREBASE_VAPID_KEY: ${NEXT_PUBLIC_FIREBASE_VAPID_KEY:-}
+    restart: unless-stopped
+    depends_on:
+      api: {condition: service_healthy}
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      DOMAIN: ${DOMAIN:?set DOMAIN}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - web
+      - api
+
+volumes:
+  db-data:
+  redis-data:
+  caddy-data:
+  caddy-config:

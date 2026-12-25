@@ -74,6 +74,24 @@ When a **phase** is complete: run the full unit, API, integration and security s
 
 Never mark a module done unless its tests were actually run and passed. See `docs/DEVELOPMENT_PLAN.md` for the full protocol.
 
+## 6. How to Answer Questions
+
+**Match the answer to what was asked.**
+
+If it's a direct question (a fact, a fix, a decision, a yes or no), give the answer first in one or two lines. Add a short reason only if it changes what the user would do. Don't explain more unless asked.
+
+If asked to explain, teach, or help understand something, teach it like this:
+- Start with why it matters.
+- Build it from first principles, as if inventing it: a real problem first, then the solution step by step, going from why to what to how.
+- Break any statement or formula down part by part.
+- Use one everyday analogy and one small concrete example.
+- Number the key facts or problems.
+- Show it working with a short example or code.
+- Add a quick "so far we learned…" recap.
+- Keep advanced details for later.
+
+If you can't tell which one is wanted, give the direct answer, then offer to explain it properly.
+
 ---
 
 **These guidelines are working if:** fewer unnecessary changes in diffs, fewer rewrites due to overcomplication, and clarifying questions come before implementation rather than after mistakes.

@@ -76,10 +76,12 @@ export function BookingFlow({ slug }: { slug: string }) {
   const whenLabel = start ? formatDateTime(start, timeZone) : undefined;
   const signedIn = Boolean(me.data);
   const name = (details.name ?? me.data?.name ?? "").trim();
-  const ready = Boolean(start && signedIn && name && details.consent && service);
+  const email = details.email.trim();
+  const reachable = signedIn || email.includes("@") || Boolean(details.phone.trim());
+  const ready = Boolean(start && name && details.consent && service && reachable);
 
   async function confirm() {
-    if (!service || !start || !me.data) return;
+    if (!service || !start) return;
     setBusy(true);
     setError(null);
     const body: BookingBody = {
@@ -89,9 +91,10 @@ export function BookingFlow({ slug }: { slug: string }) {
       consent: true,
       ...(doctorId !== "any" ? { staff_id: doctorId } : {}),
       ...(details.phone.trim() ? { phone: details.phone.trim() } : {}),
+      ...(!signedIn && email ? { email } : {}),
     };
     try {
-      const appointment = await patientApi(slug).book(body);
+      const appointment = signedIn ? await patientApi(slug).book(body) : await patientApi(slug).guestBook(body);
       setBooked(appointment);
       await queryClient.invalidateQueries({ queryKey: patientKeys.appointments(slug) });
       await queryClient.invalidateQueries({ queryKey: patientKeys.me(slug) }); // now has a name
@@ -118,7 +121,7 @@ export function BookingFlow({ slug }: { slug: string }) {
       } else if (e instanceof ApiError && e.status === 429) {
         setError("Too many attempts. Wait a minute and try again.");
       } else if (e instanceof ApiError && e.status === 422) {
-        setError("Check your name and that you agreed to be contacted, then try again.");
+        setError("Check your name, an email or phone number, and that you agreed to be contacted, then try again.");
       } else {
         setError("We couldn't book that. Check your connection and try again.");
       }
@@ -263,7 +266,9 @@ export function BookingFlow({ slug }: { slug: string }) {
         slug={slug}
         appointment={booked}
         timeZone={timeZone}
-        email={me.data?.email ?? details.email}
+        email={me.data?.email ?? email}
+        phone={details.phone.trim()}
+        clinicName={catalog.data.clinic.name}
         onAnother={startOver}
       />
     </div>

@@ -70,5 +70,6 @@ class LLMProvider(Protocol):
 
 class EmbeddingProvider(Protocol):
     dimensions: int
+    min_score: float  # weakest similarity still worth showing; each method has its own scale
 
     async def embed(self, texts: list[str]) -> list[list[float]]: ...

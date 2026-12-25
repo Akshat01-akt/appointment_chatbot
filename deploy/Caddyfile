@@ -1,0 +1,20 @@
+# HTTPS front door. {$DOMAIN} is the public address (Caddy gets and renews the certificate itself).
+{$DOMAIN} {
+	encode gzip zstd
+
+	# The API (including voice webhooks and the call stream) goes straight to FastAPI; Caddy puts the
+	# visitor's real address in X-Forwarded-For (replacing anything the visitor sent).
+	@api path /api/*
+	handle @api {
+		reverse_proxy api:8000
+	}
+
+	handle {
+		reverse_proxy web:3000
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+}

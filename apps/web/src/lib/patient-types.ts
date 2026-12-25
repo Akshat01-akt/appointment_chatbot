@@ -55,6 +55,7 @@ export type BookingBody = {
   start_at: string;
   name: string;
   phone?: string;
+  email?: string; // guests only: the clinic reaches them here
   consent: true;
 };
 

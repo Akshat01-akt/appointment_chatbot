@@ -21,6 +21,7 @@ from app.schemas.device import DeviceIn, DeviceOut
 from app.schemas.patient import (
     CodeRequest,
     CodeVerify,
+    GuestBooking,
     PatientAppointmentOut,
     PatientBooking,
     PatientCancel,
@@ -37,6 +38,9 @@ otp_limit = Depends(rate_limit("patient_otp"))
 verify_limit = Depends(rate_limit("patient_verify"))
 booking_limit = Depends(
     rate_limit("patient_booking", per_minute=lambda: get_settings().patient_booking_per_minute)
+)
+guest_limit = Depends(
+    rate_limit("guest_booking", per_minute=lambda: get_settings().guest_booking_per_minute)
 )
 
 
@@ -215,6 +219,28 @@ async def book(
         actor=Actor.CUSTOMER,
     )
     return (await _present(db, patient.org, [appointment]))[0]
+
+
+@router.post("/appointments/guest", status_code=status.HTTP_201_CREATED, dependencies=[guest_limit])
+async def book_as_guest(
+    slug: str, data: GuestBooking, db: AsyncSession = Depends(get_session)
+) -> PatientAppointmentOut:
+    """Book without a sign-in code. Seeing or changing visits later still needs the code."""
+    org, _ = await _live_receptionist(slug, db)
+    booking = AppointmentService(db, org.id, org.timezone)
+    appointment = await booking.create(
+        AppointmentCreate(
+            service_id=data.service_id,
+            staff_id=data.staff_id,
+            start_at=data.start_at,
+            customer=CustomerInput(
+                name=data.name, email=data.email, phone=data.phone, consent=data.consent
+            ),
+            notes=data.notes,
+        ),
+        actor=Actor.CUSTOMER,
+    )
+    return (await _present(db, org, [appointment]))[0]
 
 
 @router.post("/appointments/{appointment_id}/cancel", dependencies=[booking_limit])

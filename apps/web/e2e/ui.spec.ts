@@ -11,6 +11,7 @@ test("the theme switch applies at once, survives a reload, and System follows th
 
   await page.getByRole("button", { name: "Dark theme" }).click();
   await expect(html).toHaveAttribute("data-theme", "dark");
+  await page.waitForTimeout(700); // the page colour fades over half a second
   const dark = await background();
   expect(dark).not.toBe(light);
 
@@ -21,7 +22,7 @@ test("the theme switch applies at once, survives a reload, and System follows th
 
   await page.getByRole("button", { name: "Light theme" }).click();
   await expect(html).toHaveAttribute("data-theme", "light");
-  expect(await background()).toBe(light);
+  await expect.poll(background).toBe(light); // the page colour fades over half a second
 
   await page.getByRole("button", { name: "System theme" }).click();
   await expect(html).not.toHaveAttribute("data-theme", /.*/);

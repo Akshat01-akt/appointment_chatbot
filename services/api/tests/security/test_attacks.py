@@ -131,7 +131,7 @@ async def test_oversized_request_bodies_are_refused_early(client: AsyncClient) -
     assert r.status_code == 413
     huge_upload = await client.post(
         "/api/v1/knowledge/documents/upload",
-        files={"file": ("a.txt", b"a" * 3_000_000, "text/plain")},
+        files={"file": ("a.txt", b"a" * 6_000_000, "text/plain")},
     )
     assert huge_upload.status_code == 413
     chunked = await client.post(

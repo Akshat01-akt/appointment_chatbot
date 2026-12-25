@@ -1,17 +1,39 @@
-FROM node:22-alpine
-
-WORKDIR /srv/web
+# Production image for the website (Next.js). Build from the repo root:
+#   docker build -f apps/web/Dockerfile apps/web
+FROM node:22-alpine AS build
+WORKDIR /app
 COPY package.json package-lock.json ./
-RUN npm ci --no-audit --no-fund
-
+RUN npm ci
 COPY . .
-# Both are baked into the build: the /api/v1 proxy target and the public address of the site.
+# /api/v1/* is proxied to the API; the address is fixed into the build.
 ARG API_URL=http://api:8000
 ARG NEXT_PUBLIC_SITE_URL=
-RUN API_URL=$API_URL NEXT_PUBLIC_SITE_URL=$NEXT_PUBLIC_SITE_URL npm run build
+ARG NEXT_PUBLIC_FIREBASE_API_KEY=
+ARG NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN=
+ARG NEXT_PUBLIC_FIREBASE_PROJECT_ID=
+ARG NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET=
+ARG NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID=
+ARG NEXT_PUBLIC_FIREBASE_APP_ID=
+ARG NEXT_PUBLIC_FIREBASE_VAPID_KEY=
+ENV API_URL=$API_URL NEXT_PUBLIC_SITE_URL=$NEXT_PUBLIC_SITE_URL \
+    NEXT_PUBLIC_FIREBASE_API_KEY=$NEXT_PUBLIC_FIREBASE_API_KEY \
+    NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN=$NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN \
+    NEXT_PUBLIC_FIREBASE_PROJECT_ID=$NEXT_PUBLIC_FIREBASE_PROJECT_ID \
+    NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET=$NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET \
+    NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID=$NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID \
+    NEXT_PUBLIC_FIREBASE_APP_ID=$NEXT_PUBLIC_FIREBASE_APP_ID \
+    NEXT_PUBLIC_FIREBASE_VAPID_KEY=$NEXT_PUBLIC_FIREBASE_VAPID_KEY \
+    NEXT_TELEMETRY_DISABLED=1
+RUN npm run build
 
-RUN chown -R node:node .next
+FROM node:22-alpine
+WORKDIR /app
+ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1
+COPY --from=build /app/package.json /app/package-lock.json ./
+COPY --from=build /app/node_modules ./node_modules
+COPY --from=build /app/.next ./.next
+COPY --from=build /app/public ./public
+COPY --from=build /app/next.config.ts ./
 USER node
-ENV NODE_ENV=production
 EXPOSE 3000
 CMD ["npx", "next", "start", "-p", "3000"]

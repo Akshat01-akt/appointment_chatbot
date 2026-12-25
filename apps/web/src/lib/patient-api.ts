@@ -35,6 +35,7 @@ export function patientApi(slug: string) {
     logout: () => api(`${base}/patient/logout`, { method: "POST" }),
     appointments: () => api<PatientAppointment[]>(`${base}/patient/appointments`),
     book: (body: BookingBody) => api<PatientAppointment>(`${base}/patient/appointments`, { body }),
+    guestBook: (body: BookingBody) => api<PatientAppointment>(`${base}/patient/appointments/guest`, { body }),
     cancel: (id: string) => api<PatientAppointment>(`${base}/patient/appointments/${id}/cancel`, { body: {} }),
     reschedule: (id: string, startAt: string, staffId?: string) =>
       api<PatientAppointment>(`${base}/patient/appointments/${id}/reschedule`, {

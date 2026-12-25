@@ -2,7 +2,7 @@ import { bookViaApi, createClinic, expect, firstSlot, signInCode, signInPatient,
 
 const timeButtons = /^\d{1,2}:\d{2} (am|pm)$/i;
 
-test("a patient books a doctor, confirms by email code, and the clinic sees the visit", async ({ page, clinic }) => {
+test("a first-time patient books a doctor with just an email, and the clinic sees the visit", async ({ page, clinic }) => {
     const email = `meera-${Date.now()}@example.com`;
 
   await page.goto(`/book/${clinic.slug}?form=1`);
@@ -19,11 +19,8 @@ test("a patient books a doctor, confirms by email code, and the clinic sees the 
   await days.locator("button:enabled").nth(1).click();
   await page.getByRole("button", { name: timeButtons }).first().click();
 
+  // No sign-in needed: an email address is enough to book.
   await page.getByLabel("Email").fill(email);
-  await page.getByRole("button", { name: "Email me a code" }).click();
-  await page.getByLabel("6-digit code").fill(await signInCode(email));
-  await page.getByRole("button", { name: "Verify code" }).click();
-  await expect(page.getByText(`Signed in as`)).toBeVisible();
 
   await page.getByLabel("Full name").fill("Meera Iyer");
   await page.getByRole("checkbox").check();
@@ -200,4 +197,23 @@ test("after booking, the confirmation's link leads to a My appointments page tha
   // The confirmation pop-up must not keep the page behind it inactive.
   await page.getByRole("button", { name: "Cancel", exact: true }).click({ timeout: 5_000 });
   await expect(page.getByRole("button", { name: "Yes, cancel" })).toBeVisible();
+});
+
+test("a first-time patient can add the booked visit to their calendar", async ({ page, clinic }) => {
+  await page.goto(`/book/${clinic.slug}?form=1`);
+  await page.getByRole("button", { name: /Dental Consultation/ }).click();
+  await page.getByRole("button", { name: /Dr Test One/ }).click();
+  await page.getByRole("group", { name: "Choose a day" }).locator("button:enabled").nth(1).click();
+  await page.getByRole("button", { name: timeButtons }).first().click();
+  await page.getByLabel("Email").fill(`cal-${Date.now()}@example.com`);
+  await page.getByLabel("Full name").fill("Cal Patient");
+  await page.getByRole("checkbox").check();
+  await page.getByRole("button", { name: "Confirm booking" }).click();
+  await expect(page.getByRole("heading", { name: "You're booked" })).toBeVisible();
+
+  const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Add to calendar" }).click()]);
+  expect(download.suggestedFilename()).toMatch(/\.ics$/);
+  const path = await download.path();
+  const text = (await import("node:fs")).readFileSync(path!, "utf8");
+  expect(text).toContain("BEGIN:VEVENT");
 });
